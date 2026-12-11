@@ -70,6 +70,12 @@ export const orderInput = z.object({
     .max(100),
   discount: discount.nullish().transform((value) => value ?? null),
   cashReceived: money,
+  /** Printed on the kitchen ticket only; blank means no note. */
+  kitchenNote: z
+    .string()
+    .trim()
+    .max(200, { message: "ملاحظة التجهيز لا تتجاوز 200 حرف" })
+    .nullish(),
 });
 
 export type OrderInput = z.infer<typeof orderInput>;

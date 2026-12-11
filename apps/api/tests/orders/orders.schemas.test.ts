@@ -83,6 +83,22 @@ describe("order schemas", () => {
     ).toBe(false);
   });
 
+  it("takes an optional kitchen note of up to 200 characters", () => {
+    expect(orderInput.safeParse(valid).success).toBe(true);
+    expect(orderInput.safeParse({ ...valid, kitchenNote: null }).success).toBe(
+      true,
+    );
+    expect(
+      orderInput.safeParse({ ...valid, kitchenNote: "ب".repeat(200) }).success,
+    ).toBe(true);
+    expect(
+      orderInput.safeParse({ ...valid, kitchenNote: "ب".repeat(201) }).success,
+    ).toBe(false);
+    expect(orderInput.safeParse({ ...valid, kitchenNote: 5 }).success).toBe(
+      false,
+    );
+  });
+
   it("requires a valid client idempotency UUID", () => {
     const { clientRequestId: _clientRequestId, ...withoutRequestId } = valid;
     expect(orderInput.safeParse(withoutRequestId).success).toBe(false);

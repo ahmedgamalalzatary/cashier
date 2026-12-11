@@ -113,11 +113,18 @@ function requestFingerprint(data: OrderInput) {
     (left, right) =>
       lineKey(left).localeCompare(lineKey(right)),
   );
+  const note = kitchenNote(data);
   return hashRequest({
     lines,
     discount: data.discount,
     cashReceived: data.cashReceived,
+    // Only when present, so a sale without a note keeps its old fingerprint.
+    ...(note === null ? {} : { kitchenNote: note }),
   });
+}
+
+function kitchenNote(data: OrderInput) {
+  return data.kitchenNote?.trim() || null;
 }
 
 export class OrdersService {
@@ -235,6 +242,7 @@ export class OrdersService {
           cashierId,
           shiftId,
           shiftOrderNumber,
+          kitchenNote: kitchenNote(data),
           isAdminSale,
           subtotal: formatScaled(subtotal, 2),
           discountType: data.discount?.type ?? null,

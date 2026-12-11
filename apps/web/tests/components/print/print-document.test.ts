@@ -33,7 +33,8 @@ describe("printing a document", () => {
 
     expect(env.setReceiptPageHeight).toHaveBeenCalledWith(262);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("print_receipt", {
-      widthMm: 80,
+      // 80mm paper prints only 72mm wide; a wider page is cut off at the edge.
+      widthMm: 72,
       heightMm: 262,
     });
     expect(env.windowPrint).not.toHaveBeenCalled();

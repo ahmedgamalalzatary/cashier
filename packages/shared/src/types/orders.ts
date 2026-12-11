@@ -12,6 +12,8 @@ export type OrderSummary = {
   shiftNumber: number | null;
   /** The sale's number within its shift (1, 2, 3…); null for an admin sale. */
   shiftOrderNumber: number | null;
+  /** A note for the kitchen, printed on the تجهيز ticket only. */
+  kitchenNote: string | null;
   subtotal: string;
   discountType: OrderDiscountType | null;
   discountValue: string | null;

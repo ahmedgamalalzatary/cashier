@@ -26,7 +26,7 @@ export function CustomerReceipt({ order, printedAt }: ReceiptProps) {
   const discounted = Number(order.discountAmount) > 0;
   return (
     <article
-      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-3 py-3 text-black"
+      className="receipt-print-root mx-auto w-full max-w-[72mm] bg-white px-3 py-3 text-black"
       aria-label={`إيصال العميل ${numberOrDash(order.shiftOrderNumber)}`}
     >
       <header className="flex items-start justify-between gap-2">
@@ -83,7 +83,7 @@ export function CustomerReceipt({ order, printedAt }: ReceiptProps) {
 export function KitchenTicket({ order, printedAt }: ReceiptProps) {
   return (
     <article
-      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-3 py-3 text-black"
+      className="receipt-print-root mx-auto w-full max-w-[72mm] bg-white px-3 py-3 text-black"
       aria-label={`تذكرة التجهيز ${numberOrDash(order.shiftOrderNumber)}`}
     >
       <header className="flex items-end justify-between gap-2 border-b border-black pb-2">
@@ -125,6 +125,12 @@ export function KitchenTicket({ order, printedAt }: ReceiptProps) {
       </div>
 
       <ReceiptTable order={order} />
+
+      {order.kitchenNote && (
+        <p className="mt-2 border-2 border-black px-2 py-1 text-sm font-bold whitespace-pre-wrap break-words">
+          ملاحظة: {order.kitchenNote}
+        </p>
+      )}
 
       <dl className="mt-2 text-sm">
         <ReceiptTotal label="الإجمالي العام" value={order.total} strong />

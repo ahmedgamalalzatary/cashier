@@ -35,6 +35,8 @@ export const orders = mysqlTable(
     shiftId: uuidColumn("shift_id").references(() => shifts.id),
     /** 1, 2, 3… within the shift; NULL for an admin sale (no shift). */
     shiftOrderNumber: int("shift_order_number"),
+    /** A note for the kitchen, printed on the تجهيز ticket only. */
+    kitchenNote: varchar("kitchen_note", { length: 200 }),
     subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull(),
     discountType: mysqlEnum("discount_type", ["percent", "fixed"]),
     discountValue: decimal("discount_value", {

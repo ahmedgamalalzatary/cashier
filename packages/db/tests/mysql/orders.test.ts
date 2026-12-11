@@ -212,6 +212,33 @@ describe("external-product POS orders", () => {
     });
   });
 
+  it("keeps the kitchen note with the order for reprints", async () => {
+    await createExternalProductFixture();
+
+    const noted = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send({ ...saleBody(), kitchenNote: "  بدون سكر  " });
+    const plain = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send(saleBody());
+
+    expect(noted.status).toBe(201);
+    expect(noted.body.kitchenNote).toBe("بدون سكر");
+    expect(plain.body.kitchenNote).toBeNull();
+    const detail = await request(app())
+      .get(`/api/orders/${noted.body.id}`)
+      .set(cashierAuthorization);
+    expect(detail.body.kitchenNote).toBe("بدون سكر");
+    const listed = await request(app())
+      .get("/api/orders")
+      .set(cashierAuthorization);
+    expect(
+      listed.body.find((order: { id: string }) => order.id === noted.body.id),
+    ).toMatchObject({ kitchenNote: "بدون سكر" });
+  });
+
   it("still requires an open shift from a cashier", async () => {
     const credentials = await createUser("cashier", "no-shift-cashier");
     const login = await request(app())

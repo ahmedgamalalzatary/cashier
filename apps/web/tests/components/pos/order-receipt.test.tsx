@@ -15,6 +15,7 @@ const order: OrderDetail = {
   shiftId: testId(5),
   shiftNumber: 110649,
   shiftOrderNumber: 132,
+  kitchenNote: null,
   subtotal: "105.00",
   discountType: null,
   discountValue: null,
@@ -236,5 +237,30 @@ describe("kitchen ticket (تجهيز)", () => {
 
   it("leaves the old system's vendor line off", () => {
     expect(html).not.toContain("Dynamics");
+  });
+
+  it("prints the kitchen note only when the order has one", () => {
+    expect(html).not.toContain("ملاحظة");
+    const noted = renderToStaticMarkup(
+      <KitchenTicket
+        order={{ ...order, kitchenNote: "بدون سكر" }}
+        printedAt={printedAt}
+      />,
+    );
+    expect(noted).toContain("ملاحظة");
+    expect(noted).toContain("بدون سكر");
+  });
+});
+
+describe("kitchen note privacy", () => {
+  it("never prints the kitchen note on the customer receipt", () => {
+    const html = renderToStaticMarkup(
+      <CustomerReceipt
+        order={{ ...order, kitchenNote: "بدون سكر" }}
+        printedAt={printedAt}
+      />,
+    );
+    expect(html).not.toContain("بدون سكر");
+    expect(html).not.toContain("ملاحظة");
   });
 });

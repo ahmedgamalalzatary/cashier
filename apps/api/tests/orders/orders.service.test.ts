@@ -485,6 +485,62 @@ describe("OrdersService admin sales", () => {
   });
 });
 
+describe("OrdersService kitchen note", () => {
+  it("saves the kitchen note trimmed, and none when it is blank or missing", async () => {
+    for (const [kitchenNote, saved] of [
+      ["  بدون سكر  ", "بدون سكر"],
+      ["   ", null],
+      [null, null],
+      [undefined, null],
+    ] as const) {
+      const tx = txForCreate();
+      await new OrdersService(repoForCreate(tx)).create(
+        { ...orderInput, kitchenNote },
+        cashierActor,
+      );
+      expect(tx.createOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ kitchenNote: saved }),
+      );
+    }
+  });
+
+  it("keeps the old fingerprint for a sale without a note", async () => {
+    const tx = txForCreate();
+    await new OrdersService(repoForCreate(tx)).create(orderInput, cashierActor);
+    expect(tx.createOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestFingerprint: hashRequest({
+          lines: orderInput.lines,
+          discount: null,
+          cashReceived: 20,
+        }),
+      }),
+    );
+  });
+
+  it("409s a replay of the same key with a different note", async () => {
+    const fingerprint = hashRequest({
+      lines: orderInput.lines,
+      discount: null,
+      cashReceived: 20,
+    });
+    const tx = txForCreate({
+      findByClientRequestId: vi.fn(async () => ({
+        id: testId(5),
+        cashierId: testId(7),
+        requestFingerprint: fingerprint,
+      })),
+    });
+
+    await expect(
+      new OrdersService(repoForCreate(tx)).create(
+        { ...orderInput, kitchenNote: "بدون سكر" },
+        cashierActor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+});
+
 describe("OrdersService lookups", () => {
   it("404s a missing order and lists refund-free orders first", async () => {
     const repo = {

@@ -17,7 +17,8 @@ export type PrintEnvironment = {
   windowPrint: () => void;
 };
 
-const RECEIPT_WIDTH_MM = 80;
+/** 80mm thermal paper prints only 72mm wide; a wider page is cut off at the edge. */
+const RECEIPT_WIDTH_MM = 72;
 /** Blank paper after the last line, so the cut does not touch the text. */
 const TEAR_OFF_MM = 8;
 

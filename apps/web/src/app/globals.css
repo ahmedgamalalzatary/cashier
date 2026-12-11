@@ -518,7 +518,7 @@ summary:focus-visible,
   }
 
   @page receipt {
-    size: 80mm 297mm;
+    size: 72mm 297mm;
     margin: 0;
   }
 
@@ -556,7 +556,7 @@ summary:focus-visible,
     position: absolute;
     top: 0;
     inset-inline-start: 0;
-    width: 80mm !important;
+    width: 72mm !important;
     max-width: none !important;
     min-height: 0;
     box-shadow: none !important;

@@ -354,6 +354,7 @@ export function orderPayload(
   cart: PosCartLine[],
   discount: DiscountSelection,
   cashReceived: number,
+  kitchenNote = "",
 ) {
   return {
     lines: cart.map((line) =>
@@ -379,6 +380,8 @@ export function orderPayload(
         ? null
         : { type: discount.type, value: discount.value },
     cashReceived,
+    /** Printed on the kitchen ticket only; blank means no note. */
+    kitchenNote: kitchenNote.trim() || null,
   };
 }
 

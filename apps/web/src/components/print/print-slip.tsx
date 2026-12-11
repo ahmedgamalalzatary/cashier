@@ -36,7 +36,7 @@ export function Slip({
 }) {
   return (
     <article
-      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-5 py-6 text-ink"
+      className="receipt-print-root mx-auto w-full max-w-[72mm] bg-white px-5 py-6 text-ink"
       aria-label={label}
     >
       <header className="border-b-2 border-dotted border-ink/30 pb-4 text-center">

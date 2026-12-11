@@ -181,6 +181,7 @@ describe("POS model", () => {
       lines: [{ type: "item", itemId: testId(9), quantity: 2 }],
       discount: null,
       cashReceived: 100,
+      kitchenNote: null,
     });
     expect(
       cartTotals(cart as never, { type: null, value: 0 }, 100),
@@ -257,7 +258,19 @@ describe("POS model", () => {
       ],
       discount: null,
       cashReceived: 200,
+      kitchenNote: null,
     });
+  });
+
+  it("sends the kitchen note trimmed, and no note when it is blank", () => {
+    const cart = addCatalogSelection([], product, 91, [], nowMs);
+    const none = { type: null, value: 0 };
+
+    expect(orderPayload(cart, none, 200, "  بدون سكر  ").kitchenNote).toBe(
+      "بدون سكر",
+    );
+    expect(orderPayload(cart, none, 200, "   ").kitchenNote).toBeNull();
+    expect(orderPayload(cart, none, 200).kitchenNote).toBeNull();
   });
 
   it("does not guess when the external catalog marks multiple default sizes", () => {

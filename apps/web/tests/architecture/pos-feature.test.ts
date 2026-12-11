@@ -52,8 +52,10 @@ describe("POS feature boundaries", () => {
       path.resolve(process.cwd(), "src/app/globals.css"),
       "utf8",
     );
-    expect(css).toContain("size: 80mm 297mm");
-    expect(css).not.toContain("size: 80mm auto");
+    // 80mm thermal paper has a 72mm printable width.
+    expect(css).toContain("size: 72mm 297mm");
+    expect(css).not.toContain("size: 72mm auto");
+    expect(css).not.toContain("80mm");
     expect(css).toContain(".pos-receipt-dialog > div");
   });
 
