@@ -58,6 +58,7 @@ const makeService = (productRow: ReturnType<typeof product>) => {
   const tx = {
     findByClientRequestId: vi.fn(async () => undefined),
     findOpenShiftForCashier: vi.fn().mockResolvedValue({ id: testId(1) }),
+    nextShiftOrderNumber: vi.fn().mockResolvedValue(1),
     loadExternalProducts: vi.fn().mockResolvedValue([productRow]),
     lockStockItems: vi.fn().mockResolvedValue([{ id: testId(1), isActive: true }]),
     createOrder: vi.fn(async (_row: Record<string, unknown>) => testId(5)),

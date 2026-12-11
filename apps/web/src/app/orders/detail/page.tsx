@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { OrderDetail } from "@cashier/shared";
@@ -15,10 +16,11 @@ import {
   User,
 } from "lucide-react";
 import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
-import { OrderReceipt } from "@/components/pos/order-receipt";
+import { CustomerReceipt } from "@/components/pos/order-receipt";
 import { OrderWasteModal } from "@/components/orders/order-waste-modal";
 import { RefundOrderModal } from "@/components/refunds/refund-order-modal";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { Badge } from "@cashier/web-core/components/ui/badge";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { PageHeader } from "@cashier/web-core/components/ui/page-header";
@@ -54,6 +56,8 @@ function OrderDetailView() {
   const [refunding, setRefunding] = useState(false);
   const [wasting, setWasting] = useState(false);
   const [notice, setNotice] = useState("");
+  const { print, printError } = usePrintAction();
+  const [printedAt, setPrintedAt] = useState(() => new Date());
 
   const load = useCallback(async () => {
     try {
@@ -99,13 +103,21 @@ function OrderDetailView() {
               <Trash2 className="size-4" />
               هالك
             </Button>
-            <Button onClick={() => window.print()}>
+            <Button
+              onClick={() => {
+                // the receipt shows the time it was printed
+                flushSync(() => setPrintedAt(new Date()));
+                print();
+              }}
+            >
               <Printer className="size-4" />
               طباعة الإيصال
             </Button>
           </>
         }
       />
+
+      {printError && <ErrorBanner className="mb-4">{printError}</ErrorBanner>}
 
       {notice && (
         <p
@@ -330,7 +342,7 @@ function OrderDetailView() {
       {/* the receipt itself is the print artifact; PrintSlip hides the page
           behind it from the printer so it cannot feed blank paper */}
       <PrintSlip>
-        <OrderReceipt order={order} />
+        <CustomerReceipt order={order} printedAt={printedAt} />
       </PrintSlip>
     </div>
   );

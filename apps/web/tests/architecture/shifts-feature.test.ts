@@ -25,7 +25,7 @@ describe("shift close report", () => {
   it("prints from the cashier close flow after closing", () => {
     const controls = read("src/components/shifts/cashier-shift-controls.tsx");
     expect(controls).toContain("ShiftCloseReport");
-    expect(controls).toContain("window.print()");
+    expect(controls).toContain("usePrintAction");
   });
 
   it("prints per shift from the shift history", () => {

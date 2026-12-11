@@ -6,6 +6,9 @@ import type { Shift } from "@cashier/shared";
 import { shiftAutoCloseWarning } from "@cashier/shared";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Modal } from "@cashier/web-core/components/ui/modal";
+import { ErrorBanner } from "@cashier/web-core/components/ui/states";
+import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { ShiftActionModal } from "./shift-action-modal";
 import { ShiftCloseReport } from "./shift-close-report";
 import { ShiftHistory } from "./shift-history";
@@ -25,6 +28,7 @@ export function CashierShiftControls({
   >(null);
   const [closed, setClosed] = useState<Shift | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const { print, printError } = usePrintAction();
   const autoCloseWarning = shiftAutoCloseWarning(current);
 
   return (
@@ -90,13 +94,17 @@ export function CashierShiftControls({
           panelClassName="pos-receipt-dialog"
         >
           <ShiftCloseReport shift={closed} />
-          <Button
-            className="mt-4 w-full justify-center"
-            onClick={() => window.print()}
-          >
+          {printError && <ErrorBanner className="mt-4">{printError}</ErrorBanner>}
+          <Button className="mt-4 w-full justify-center" onClick={print}>
             <Printer className="size-4" /> طباعة تقرير الوردية
           </Button>
         </Modal>
+      )}
+      {closed && (
+        // The printed copy: an 80mm slip goes straight to the receipt printer.
+        <PrintSlip>
+          <ShiftCloseReport shift={closed} />
+        </PrintSlip>
       )}
       </div>
     </div>

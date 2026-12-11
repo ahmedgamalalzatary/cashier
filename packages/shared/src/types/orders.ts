@@ -8,6 +8,10 @@ export type OrderSummary = {
   cashierId: string;
   cashierName: string;
   shiftId: string | null;
+  /** The shift's number (1, 2, 3… per branch); null for an admin sale. */
+  shiftNumber: number | null;
+  /** The sale's number within its shift (1, 2, 3…); null for an admin sale. */
+  shiftOrderNumber: number | null;
   subtotal: string;
   discountType: OrderDiscountType | null;
   discountValue: string | null;

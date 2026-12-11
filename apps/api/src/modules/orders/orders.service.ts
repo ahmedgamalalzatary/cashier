@@ -138,12 +138,14 @@ export class OrdersService {
         }
 
         let shiftId: string | null = null;
+        let shiftOrderNumber: number | null = null;
         if (!isAdminSale) {
           const shift = await repo.findOpenShiftForCashier(cashierId);
           if (!shift) {
             throw new HttpError(409, "يجب فتح وردية قبل تسجيل البيع");
           }
           shiftId = shift.id;
+          shiftOrderNumber = await repo.nextShiftOrderNumber(shift.id);
         }
         const normalized = normalizeLines(data.lines);
         if (normalized.some((line) => line.quantity > 999)) {
@@ -232,6 +234,7 @@ export class OrdersService {
           requestFingerprint: fingerprint,
           cashierId,
           shiftId,
+          shiftOrderNumber,
           isAdminSale,
           subtotal: formatScaled(subtotal, 2),
           discountType: data.discount?.type ?? null,

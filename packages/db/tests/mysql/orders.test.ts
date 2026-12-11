@@ -170,6 +170,48 @@ describe("external-product POS orders", () => {
     });
   });
 
+  it("numbers a cashier's sales 1, 2… within the shift, and not an admin sale", async () => {
+    await createExternalProductFixture();
+    const current = await request(app())
+      .get("/api/shifts/current")
+      .set(cashierAuthorization);
+
+    const first = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send(saleBody());
+    const second = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send(saleBody());
+    const admin = await request(app())
+      .post("/api/orders")
+      .set(adminAuthorization)
+      .send(saleBody());
+
+    expect(first.body).toMatchObject({
+      shiftNumber: current.body.shiftNumber,
+      shiftOrderNumber: 1,
+    });
+    expect(second.body).toMatchObject({
+      shiftNumber: current.body.shiftNumber,
+      shiftOrderNumber: 2,
+    });
+    expect(admin.body).toMatchObject({
+      shiftNumber: null,
+      shiftOrderNumber: null,
+    });
+    const listed = await request(app())
+      .get("/api/orders")
+      .set(cashierAuthorization);
+    expect(
+      listed.body.find((order: { id: string }) => order.id === second.body.id),
+    ).toMatchObject({
+      shiftNumber: current.body.shiftNumber,
+      shiftOrderNumber: 2,
+    });
+  });
+
   it("still requires an open shift from a cashier", async () => {
     const credentials = await createUser("cashier", "no-shift-cashier");
     const login = await request(app())

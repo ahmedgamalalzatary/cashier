@@ -20,6 +20,7 @@ import {
 
 function shift(overrides: Partial<Shift> & Pick<Shift, "id">): Shift {
   return {
+    shiftNumber: 1,
     status: "closed",
     cashierUserId: testId(1),
     employeeId: testId(1),

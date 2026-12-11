@@ -1,6 +1,7 @@
 mod backend;
 mod link;
 mod mysql;
+mod print;
 mod update;
 use std::sync::Mutex;
 use tauri::{Manager, WebviewWindowBuilder};
@@ -199,7 +200,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             update::pending_update,
             update::install_update,
-            link::link_device
+            link::link_device,
+            print::print_receipt,
+            print::print_dialog
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {

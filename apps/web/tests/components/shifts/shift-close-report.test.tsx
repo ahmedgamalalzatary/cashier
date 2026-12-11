@@ -7,6 +7,7 @@ import { ShiftCloseReport } from "../../../src/components/shifts/shift-close-rep
 
 const baseShift = {
   id: testId(1),
+  shiftNumber: 3,
   status: "closed",
   cashierUserId: testId(2),
   employeeId: testId(3),

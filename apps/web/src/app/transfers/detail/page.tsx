@@ -12,6 +12,7 @@ import { Table } from "@cashier/web-core/components/ui/table";
 import { ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
 import { formatOptionalMoney, itemLabel } from "@cashier/web-core/lib/format";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { TransferDocument } from "@/components/transfers/transfer-document";
 import { getTransfer } from "@/services/transfers-service";
 
@@ -34,6 +35,7 @@ function TransferDetailView() {
   const isAdmin = useAuth().user?.role === "admin";
   const [transfer, setTransfer] = useState<TransferDetail | null>(null);
   const [error, setError] = useState("");
+  const { print, printError } = usePrintAction();
 
   useEffect(() => {
     if (!id) return;
@@ -56,11 +58,13 @@ function TransferDetailView() {
         back={{ href: "/transfers", label: "رجوع إلى التحويلات" }}
         title={`تحويل مخزني #${transfer.id}`}
         actions={
-          <Button variant="secondary" onClick={() => window.print()}>
+          <Button variant="secondary" onClick={print}>
             <Printer className="size-4" /> طباعة المستند
           </Button>
         }
       />
+
+      {printError && <ErrorBanner className="mb-4">{printError}</ErrorBanner>}
 
       {transfer.isNegativeStock && (
         <ErrorBanner className="mb-4">

@@ -80,6 +80,7 @@ describe("orders.create retries after a deadlock", () => {
     const tx = {
       findByClientRequestId: vi.fn(async () => stored),
       findOpenShiftForCashier: vi.fn().mockResolvedValue({ id: testId(1) }),
+      nextShiftOrderNumber: vi.fn().mockResolvedValue(1),
       loadExternalProducts: vi.fn().mockResolvedValue([
         {
           externalId: 1,

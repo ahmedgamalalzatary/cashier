@@ -41,7 +41,7 @@ export function ShiftHistory({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retryVersion, setRetryVersion] = useState(0);
-  const { printing, print: printNow } = usePrintSlip<Shift>();
+  const { printing, print: printNow, printError } = usePrintSlip<Shift>();
   useEffect(() => {
     let cancelled = false;
     listShifts({ limit: PAGE_SIZE, offset })
@@ -74,6 +74,11 @@ export function ShiftHistory({
 
   return (
     <section aria-label="سجل الورديات">
+      {printError && (
+        <p role="alert" className="mb-3 text-sm text-danger">
+          {printError}
+        </p>
+      )}
       {error && (
         <div className="mb-3">
           <p role="alert" className="text-sm text-danger">
@@ -206,7 +211,7 @@ export function ShiftHistory({
                       {shift.status === "closed" && (
                         <IconButton
                           title={`طباعة تقرير الوردية #${shift.id}`}
-                          onClick={() => printNow(shift)}
+                          onClick={() => void printNow(shift)}
                         >
                           <Printer className="size-4" />
                         </IconButton>

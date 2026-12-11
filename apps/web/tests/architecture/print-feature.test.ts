@@ -5,6 +5,15 @@ import { describe, expect, it } from "vitest";
 const read = (relative: string) =>
   fs.readFileSync(path.resolve(process.cwd(), relative), "utf8");
 
+const sourceFiles = (directory: string): string[] =>
+  fs
+    .readdirSync(path.resolve(process.cwd(), directory), { withFileTypes: true })
+    .flatMap((entry) => {
+      const relative = `${directory}/${entry.name}`;
+      if (entry.isDirectory()) return sourceFiles(relative);
+      return /\.tsx?$/.test(entry.name) ? [relative] : [];
+    });
+
 describe("print wiring", () => {
   it.each([
     ["src/app/suppliers/statement/page.tsx", "SupplierStatementSlip"],
@@ -15,14 +24,15 @@ describe("print wiring", () => {
     const source = read(relative);
     expect(source).toContain(slip);
     expect(source).toContain("<PrintSlip");
-    expect(source).toContain("window.print()");
+    expect(source).toContain("usePrintAction");
   });
 
   it.each([
     ["src/components/salaries/salaries-tab.tsx", "SalaryPayslip"],
     ["src/components/orders/external-orders-panel.tsx", "ExternalOrderSlip"],
     ["src/components/shifts/shift-history.tsx", "ShiftCloseReport"],
-    ["src/app/orders/page.tsx", "OrderReceipt"],
+    ["src/app/orders/page.tsx", "CustomerReceipt"],
+    ["src/app/pos/page.tsx", "KitchenTicket"],
   ])(
     "%s prints its own slip through the shared print lifecycle",
     (relative, slip) => {
@@ -30,16 +40,26 @@ describe("print wiring", () => {
       expect(source).toContain(slip);
       expect(source).toContain("<PrintSlip");
       expect(source).toContain("usePrintSlip");
+      // a printer problem is shown, not swallowed
+      expect(source).toContain("printError");
     },
   );
 
-  it("keeps the printed slip mounted until the print lifecycle ends", () => {
-    // A slip is removed on `afterprint`, never the moment window.print()
-    // returns: a browser may still be reading the DOM while the dialog shows.
+  it("never opens the browser print window except through printDocument", () => {
+    const callers = sourceFiles("src").filter((relative) =>
+      read(relative).includes("window.print()"),
+    );
+    expect(callers).toEqual(["src/components/print/print-document.ts"]);
+  });
+
+  it("keeps a slip that a print window still reads until the print lifecycle ends", () => {
+    // A browser may still be reading the page while its print window shows,
+    // so that slip is removed on `afterprint`; a receipt the printer already
+    // took is removed at once so the next one can follow.
     const hook = read("src/components/print/use-print-slip.ts");
     expect(hook).toContain('addEventListener("afterprint"');
-    expect(hook).toContain("window.print()");
-    expect(hook).not.toMatch(/window\.print\(\);\s*setPrinting\(null\)/);
+    expect(hook).toContain("printDocument");
+    expect(hook).toMatch(/===\s*"printed"/);
   });
 
   it("prints only the slip, so the hidden page does not feed blank paper", () => {
@@ -58,8 +78,8 @@ describe("print wiring", () => {
   it("prints the order page receipt through the slip, not a hidden div", () => {
     const page = read("src/app/orders/detail/page.tsx");
     expect(page).toContain("<PrintSlip");
-    expect(page).toContain("window.print()");
-    expect(page).toContain("<OrderReceipt");
+    expect(page).toContain("usePrintAction");
+    expect(page).toContain("<CustomerReceipt");
     expect(page).not.toContain("hidden print:block");
   });
 });
@@ -86,7 +106,7 @@ describe("A4 printing", () => {
     const modal = read("src/components/recipes/cost-card-modal.tsx");
     expect(modal).toContain("<PrintSlip");
     expect(modal).toContain("CostCardDocument");
-    expect(modal).toContain("window.print()");
+    expect(modal).toContain("usePrintAction");
     expect(read("src/app/recipes/page.tsx")).toContain("<CostCardModal");
 
     const css = read("src/app/globals.css");

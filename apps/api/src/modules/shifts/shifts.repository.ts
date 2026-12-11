@@ -19,6 +19,7 @@ import {
 
 const shiftColumns = {
   id: shifts.id,
+  shiftNumber: shifts.shiftNumber,
   status: shifts.status,
   cashierUserId: shifts.cashierUserId,
   employeeId: shifts.employeeId,
@@ -75,9 +76,16 @@ export class ShiftsRepository {
     openingFloat: string;
     openedAt: Date;
   }) {
+    // A racing second opening still fails on the branch's single open slot, so
+    // two shifts can never both keep the same number.
+    const [last] = await this.db
+      .select({ shiftNumber: sql<number>`COALESCE(MAX(${shifts.shiftNumber}), 0)` })
+      .from(shifts)
+      .where(branchCondition(shifts));
     const [result] = await this.db.insert(shifts).values(
       branchValues({
         ...input,
+        shiftNumber: Number(last?.shiftNumber ?? 0) + 1,
         status: "open",
         openSlot: 1,
       }),

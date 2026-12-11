@@ -18,6 +18,11 @@ export const shifts = mysqlTable(
   {
     branchId: branchColumn(),
     id: id().primaryKey(),
+    /**
+     * Counts up per branch (1, 2, 3…); printed on receipts as the shift number.
+     * The default keeps uploads from PCs that predate the column accepted online.
+     */
+    shiftNumber: int("shift_number").notNull().default(0),
     cashierUserId: uuidColumn("cashier_user_id")
       .notNull()
       .references(() => users.id),
@@ -48,6 +53,9 @@ export const shifts = mysqlTable(
       (): AnyMySqlColumn => employees.id,
     ),
     uniqueIndex("shifts_open_slot_uidx").on(table.branchId, table.openSlot),
+    // Not unique: a branch relinked to a new PC starts counting again, and the
+    // online copy keeps the old PC's shifts too.
+    index("shifts_branch_number_idx").on(table.branchId, table.shiftNumber),
     index("shifts_cashier_opened_idx").on(table.cashierUserId, table.openedAt),
     index("shifts_employee_opened_idx").on(table.employeeId, table.openedAt),
   ],

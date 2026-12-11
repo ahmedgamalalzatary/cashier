@@ -51,7 +51,11 @@ export default function SalariesTab({
     [error, setError] = useState("");
   const [paying, setPaying] = useState<Row | null>(null);
   const [payingError, setPayingError] = useState("");
-  const { printing, print: printPayslip } = usePrintSlip<SalaryPayment>();
+  const {
+    printing,
+    print: printPayslip,
+    printError,
+  } = usePrintSlip<SalaryPayment>();
   const [logging, setLogging] = useState(false);
   const [formError, setFormError] = useState("");
   const clearForm = () => {
@@ -209,7 +213,7 @@ export default function SalariesTab({
             <span className="text-success">تم الصرف</span>
             <IconButton
               title={`طباعة قسيمة ${e.employeeName}`}
-              onClick={() => printPayslip(e.payment!)}
+              onClick={() => void printPayslip(e.payment!)}
             >
               <Printer className="size-4" />
             </IconButton>
@@ -328,6 +332,7 @@ export default function SalariesTab({
         </Modal>
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}
+      {printError && <ErrorBanner>{printError}</ErrorBanner>}
 
       <section className="space-y-3">
         <h2 className="font-bold">كشف رواتب الشهر</h2>

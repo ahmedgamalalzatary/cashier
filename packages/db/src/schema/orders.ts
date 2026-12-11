@@ -33,6 +33,8 @@ export const orders = mysqlTable(
       .notNull()
       .references(() => users.id),
     shiftId: uuidColumn("shift_id").references(() => shifts.id),
+    /** 1, 2, 3… within the shift; NULL for an admin sale (no shift). */
+    shiftOrderNumber: int("shift_order_number"),
     subtotal: decimal("subtotal", { precision: 12, scale: 2 }).notNull(),
     discountType: mysqlEnum("discount_type", ["percent", "fixed"]),
     discountValue: decimal("discount_value", {

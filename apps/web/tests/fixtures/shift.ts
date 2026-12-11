@@ -4,6 +4,7 @@ import type { Shift } from "@cashier/shared";
 export function shiftFixture(overrides: Partial<Shift> = {}): Shift {
   return {
     id: testId(41),
+    shiftNumber: 7,
     status: "open",
     cashierUserId: testId(9),
     employeeId: testId(3),

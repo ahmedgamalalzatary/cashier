@@ -122,7 +122,8 @@ export function ExternalOrdersPanelView({
   pagination?: ExternalOrdersPage["pagination"];
   onPageChange?: (page: number) => void;
 }) {
-  const { printing, print } = usePrintSlip<ExternalOrderSummary>();
+  const { printing, print, printError } =
+    usePrintSlip<ExternalOrderSummary>();
   const summary = totals ?? {
     count: orders.length,
     sales: orders
@@ -246,6 +247,7 @@ export function ExternalOrdersPanelView({
       </StatStrip>
 
       {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
+      {printError && <ErrorBanner className="mb-4">{printError}</ErrorBanner>}
 
       <div className="toolbar mb-4">
         <label className="relative min-w-[14rem] flex-1">
@@ -288,7 +290,7 @@ export function ExternalOrdersPanelView({
             actions={(row) => (
               <IconButton
                 title={`طباعة الطلب ${row.id}`}
-                onClick={() => print(row)}
+                onClick={() => void print(row)}
               >
                 <Printer className="size-4" />
               </IconButton>

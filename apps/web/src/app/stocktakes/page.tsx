@@ -20,6 +20,7 @@ import { SearchSelect } from "@cashier/web-core/components/ui/search-select";
 import { EmptyState, ErrorBanner } from "@cashier/web-core/components/ui/states";
 import { Table } from "@cashier/web-core/components/ui/table";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { StocktakeCountSlip } from "@/components/stocktakes/stocktake-count-slip";
 import {
   confirmReasonFor,
@@ -53,6 +54,7 @@ export default function StocktakesPage() {
     [manualNote, setManualNote] = useState("");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const { print, printError } = usePrintAction();
   const [showStart, setShowStart] = useState(false),
     [showAdjust, setShowAdjust] = useState(false);
   const [startFormError, setStartFormError] = useState(""),
@@ -334,12 +336,13 @@ export default function StocktakesPage() {
         </Modal>
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}
+      {printError && <ErrorBanner>{printError}</ErrorBanner>}
 
       {active && active.status === "draft" && (
         <Section
           title={`إدخال العد الفعلي — جلسة #${active.id}`}
           action={
-            <Button variant="secondary" onClick={() => window.print()}>
+            <Button variant="secondary" onClick={print}>
               <Printer className="size-4" /> طباعة ورقة الجرد
             </Button>
           }

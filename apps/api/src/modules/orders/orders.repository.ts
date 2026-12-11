@@ -267,6 +267,17 @@ export class OrdersRepository {
     return row;
   }
 
+  /** Call with the shift row locked (findOpenShiftForCashier) so sales queue. */
+  async nextShiftOrderNumber(shiftId: string) {
+    const [row] = await this.db
+      .select({
+        last: sql<number>`COALESCE(MAX(${orders.shiftOrderNumber}), 0)`,
+      })
+      .from(orders)
+      .where(branchCondition(orders, eq(orders.shiftId, shiftId)));
+    return Number(row?.last ?? 0) + 1;
+  }
+
   async findByClientRequestId(clientRequestId: string) {
     const [row] = await this.db
       .select({
@@ -324,6 +335,8 @@ export class OrdersRepository {
         cashierId: orders.cashierId,
         cashierName: users.name,
         shiftId: orders.shiftId,
+        shiftNumber: shifts.shiftNumber,
+        shiftOrderNumber: orders.shiftOrderNumber,
         subtotal: orders.subtotal,
         discountType: orders.discountType,
         discountValue: orders.discountValue,
@@ -338,6 +351,7 @@ export class OrdersRepository {
       })
       .from(orders)
       .innerJoin(users, eq(orders.cashierId, users.id))
+      .leftJoin(shifts, branchCondition(shifts, eq(orders.shiftId, shifts.id)))
       .where(branchCondition(orders))
       .orderBy(desc(orders.createdAt), desc(orders.id))
       .limit(limit);
@@ -351,6 +365,8 @@ export class OrdersRepository {
         cashierId: orders.cashierId,
         cashierName: users.name,
         shiftId: orders.shiftId,
+        shiftNumber: shifts.shiftNumber,
+        shiftOrderNumber: orders.shiftOrderNumber,
         subtotal: orders.subtotal,
         discountType: orders.discountType,
         discountValue: orders.discountValue,
@@ -365,6 +381,7 @@ export class OrdersRepository {
       })
       .from(orders)
       .innerJoin(users, eq(orders.cashierId, users.id))
+      .leftJoin(shifts, branchCondition(shifts, eq(orders.shiftId, shifts.id)))
       .where(branchCondition(orders, eq(orders.id, id)));
     return row;
   }

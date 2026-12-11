@@ -5,7 +5,9 @@ import type { PreparedRecipe } from "@cashier/shared";
 import { costSourceLabel } from "@/models/recipe-model";
 import { CostCardDocument } from "@/components/recipes/cost-card-document";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { Badge } from "@cashier/web-core/components/ui/badge";
+import { ErrorBanner } from "@cashier/web-core/components/ui/states";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Modal } from "@cashier/web-core/components/ui/modal";
 import { formatMoney, itemLabel } from "@cashier/web-core/lib/format";
@@ -20,15 +22,17 @@ export function CostCardModal({
   recipe: PreparedRecipe;
   onClose: () => void;
 }) {
+  const { print, printError } = usePrintAction();
   return (
     <Modal open size="xl" title={`بطاقة التكلفة — ${recipe.name}`} onClose={onClose}>
       <div className="space-y-4">
         <CostCard recipe={recipe} />
+        {printError && <ErrorBanner>{printError}</ErrorBanner>}
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
           <Button variant="ghost" onClick={onClose}>
             إغلاق
           </Button>
-          <Button variant="secondary" onClick={() => window.print()}>
+          <Button variant="secondary" onClick={print}>
             <Printer className="size-4" /> طباعة
           </Button>
         </div>

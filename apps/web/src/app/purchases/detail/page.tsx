@@ -11,6 +11,7 @@ import { PageHeader } from "@cashier/web-core/components/ui/page-header";
 import { PaymentModal } from "@/components/suppliers/payment-modal";
 import { PurchaseInvoiceSlip } from "@/components/purchases/purchase-invoice-slip";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { purchaseStatusLabel, purchaseStatusTone } from "@/models/purchase-model";
 import { Stat, StatStrip } from "@cashier/web-core/components/ui/stat";
 import { Table } from "@cashier/web-core/components/ui/table";
@@ -34,6 +35,7 @@ function PurchaseDetailView() {
   const [paymentError, setPaymentError] = useState("");
   const [paymentSaved, setPaymentSaved] = useState(false);
   const [error, setError] = useState("");
+  const { print, printError } = usePrintAction();
 
   const load = useCallback(async () => {
     try {
@@ -99,7 +101,7 @@ function PurchaseDetailView() {
             >
               <Route className="size-4" /> رحلة الفاتورة
             </Link>
-            <Button variant="secondary" onClick={() => window.print()}>
+            <Button variant="secondary" onClick={print}>
               <Printer className="size-4" /> طباعة
             </Button>
             {supplierHasBalance && (
@@ -118,6 +120,7 @@ function PurchaseDetailView() {
         <PurchaseInvoiceSlip invoice={invoice} />
       </PrintSlip>
 
+      {printError && <ErrorBanner className="mb-4">{printError}</ErrorBanner>}
       {paymentError && <ErrorBanner className="mb-4">{paymentError}</ErrorBanner>}
       {paying && (
         <PaymentModal

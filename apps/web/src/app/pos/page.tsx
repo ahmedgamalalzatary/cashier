@@ -28,7 +28,12 @@ import type {
   OrderSummary,
 } from "@cashier/shared";
 import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
-import { OrderReceipt } from "@/components/pos/order-receipt";
+import {
+  CustomerReceipt,
+  KitchenTicket,
+} from "@/components/pos/order-receipt";
+import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintSlip } from "@/components/print/use-print-slip";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Badge } from "@cashier/web-core/components/ui/badge";
 import { Modal } from "@cashier/web-core/components/ui/modal";
@@ -89,7 +94,11 @@ export default function PosPage() {
   // (rendering must stay pure) and re-check it every minute.
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [receipt, setReceipt] = useState<OrderDetail | null>(null);
-  const [autoPrintOrderId, setAutoPrintOrderId] = useState<string | null>(null);
+  const { printing, print, printError } = usePrintSlip<{
+    order: OrderDetail;
+    kind: "customer" | "kitchen";
+    printedAt: Date;
+  }>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
@@ -215,15 +224,6 @@ export default function PosPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!receipt || receipt.id !== autoPrintOrderId) return;
-    const timer = window.setTimeout(() => {
-      window.print();
-      setAutoPrintOrderId(null);
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [autoPrintOrderId, receipt]);
-
   const visibleProducts = useMemo(
     () =>
       filterCatalog(catalog?.products ?? [], {
@@ -305,8 +305,7 @@ export default function PosPage() {
         ...payload,
         clientRequestId: checkoutAttempt.current.clientRequestId,
       });
-      setReceipt(saved);
-      setAutoPrintOrderId(saved.id);
+      void printSale(saved);
       setCart([]);
       setDiscountType(null);
       setDiscountValue(0);
@@ -321,6 +320,17 @@ export default function PosPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  /**
+   * The customer's receipt, then the preparation ticket, straight to the
+   * printer. A printer problem stops the ticket and shows on the page; both
+   * can be printed again from the recent orders.
+   */
+  async function printSale(order: OrderDetail) {
+    const printedAt = new Date();
+    if (await print({ order, kind: "customer", printedAt }))
+      await print({ order, kind: "kitchen", printedAt });
   }
 
   async function openReceipt(id: string) {
@@ -388,6 +398,26 @@ export default function PosPage() {
         <div role="alert" className="error-banner mb-4 flex items-start gap-2">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" /> {error}
         </div>
+      )}
+      {printError && (
+        <div role="alert" className="error-banner mb-4 flex items-start gap-2">
+          <Printer className="mt-0.5 size-4 shrink-0" /> {printError}
+        </div>
+      )}
+      {printing && (
+        <PrintSlip>
+          {printing.kind === "customer" ? (
+            <CustomerReceipt
+              order={printing.order}
+              printedAt={printing.printedAt}
+            />
+          ) : (
+            <KitchenTicket
+              order={printing.order}
+              printedAt={printing.printedAt}
+            />
+          )}
+        </PrintSlip>
       )}
       {catalog?.stale && (
         <div className="mb-4 rounded-xl bg-accent/10 px-4 py-3 text-sm">
@@ -758,7 +788,10 @@ export default function PosPage() {
       >
         {receipt && (
           <>
-            <OrderReceipt order={receipt} />
+            <CustomerReceipt
+              order={receipt}
+              printedAt={new Date(receipt.createdAt)}
+            />
             <div className="mt-4 flex flex-col gap-2">
               {hasOwnOpenShift && (
                 <Button
@@ -771,9 +804,28 @@ export default function PosPage() {
               )}
               <Button
                 className="w-full justify-center"
-                onClick={() => window.print()}
+                onClick={() =>
+                  void print({
+                    order: receipt,
+                    kind: "customer",
+                    printedAt: new Date(),
+                  })
+                }
               >
-                <Printer className="size-4" /> طباعة
+                <Printer className="size-4" /> طباعة إيصال العميل
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full justify-center"
+                onClick={() =>
+                  void print({
+                    order: receipt,
+                    kind: "kitchen",
+                    printedAt: new Date(),
+                  })
+                }
+              >
+                <Printer className="size-4" /> طباعة التجهيز
               </Button>
             </div>
           </>

@@ -37,6 +37,27 @@ describe("cashier shift opening", () => {
     expect(response.body.openedAt).toEqual(expect.any(String));
   });
 
+  it("numbers the branch's shifts 1, 2, 3… in the order they open", async () => {
+    const cashier = await createCashier();
+    const numbers: number[] = [];
+    for (let index = 0; index < 2; index++) {
+      const opened = await request(app())
+        .post("/api/shifts/open")
+        .set(cashier.authorization)
+        .send({ openingFloat: 0 });
+      expect(opened.status).toBe(201);
+      numbers.push(opened.body.shiftNumber);
+      const closed = await request(app())
+        .post(`/api/shifts/${opened.body.id}/close`)
+        .set(cashier.authorization)
+        .send({ actualCash: 0 });
+      expect(closed.status).toBe(200);
+      expect(closed.body.shiftNumber).toBe(numbers[index]);
+    }
+
+    expect(numbers).toEqual([1, 2]);
+  });
+
   it("does not let an admin open a cashier shift", async () => {
     const authorization = await loginAs(app(), "admin");
 

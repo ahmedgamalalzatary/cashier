@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.2.7"
+version = "0.2.8"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -30,3 +30,6 @@ tauri-plugin-updater = "2"
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+# Same versions as Tauri's own WebView2 bindings, so the controller types match.
+webview2-com = "0.39"
+windows-core = "0.62"

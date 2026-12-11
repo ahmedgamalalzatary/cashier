@@ -11,13 +11,32 @@ describe("POS feature boundaries", () => {
     expect(page).toContain("listCatalog");
     expect(page).toContain("getCurrentShift");
     expect(page).toContain("createOrder");
-    expect(page).toContain("OrderReceipt");
+    expect(page).toContain("CustomerReceipt");
+    expect(page).toContain("KitchenTicket");
     expect(page).toContain("<Modal");
     expect(page).toContain('aria-label="ابحث باسم المنتج"');
     expect(page).toContain('aria-label="النقد المستلم"');
     expect(page).toContain("تم حفظ الطلب، لكن تعذر تحديث قائمة الطلبات");
     expect(page).toContain('panelClassName="pos-receipt-dialog"');
     expect(NAV_ITEMS).toContainEqual({ href: "/pos", label: "نقطة البيع" });
+  });
+
+  it("prints the customer receipt then the kitchen ticket after a sale, with no receipt window", () => {
+    const page = fs.readFileSync(
+      path.resolve(process.cwd(), "src/app/pos/page.tsx"),
+      "utf8",
+    );
+    const checkout = page.slice(
+      page.indexOf("async function completeOrder"),
+      page.indexOf("async function openReceipt"),
+    );
+    expect(checkout).toContain("printSale(saved)");
+    expect(checkout).not.toContain("setReceipt(saved)");
+    const printSale = page.slice(page.indexOf("async function printSale"));
+    expect(printSale.indexOf('"customer"')).toBeGreaterThan(-1);
+    expect(printSale.indexOf('"kitchen"')).toBeGreaterThan(
+      printSale.indexOf('"customer"'),
+    );
   });
 
   it("keeps receipt markup isolated for auto-print and reprint", () => {

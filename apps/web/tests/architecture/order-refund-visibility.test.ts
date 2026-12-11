@@ -31,6 +31,6 @@ describe("order detail refund visibility", () => {
   });
 
   it("never merges refunds into the printed receipt", () => {
-    expect(detail).toMatch(/OrderReceipt order=\{order\}/);
+    expect(detail).toMatch(/CustomerReceipt order=\{order\}/);
   });
 });

@@ -15,6 +15,7 @@ import { PageHeader } from "@cashier/web-core/components/ui/page-header";
 import { PaymentModal } from "@/components/suppliers/payment-modal";
 import { SupplierStatementSlip } from "@/components/suppliers/supplier-statement-slip";
 import { PrintSlip } from "@/components/print/print-slip";
+import { usePrintAction } from "@/components/print/use-print-action";
 import { Stat, StatStrip } from "@cashier/web-core/components/ui/stat";
 import { Table } from "@cashier/web-core/components/ui/table";
 import { EmptyState, ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
@@ -37,6 +38,7 @@ function SupplierStatementView() {
   } | null>(null);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
+  const { print, printError } = usePrintAction();
 
   const load = useCallback(async () => {
     try {
@@ -72,7 +74,7 @@ function SupplierStatementView() {
         title={`كشف حساب — ${supplier.name}`}
         actions={
           <>
-            <Button variant="secondary" onClick={() => window.print()}>
+            <Button variant="secondary" onClick={print}>
               <Printer className="size-4" /> طباعة
             </Button>
             {Number(supplier.balance) > 0 && (
@@ -89,6 +91,8 @@ function SupplierStatementView() {
           </>
         }
       />
+
+      {printError && <ErrorBanner className="mb-4">{printError}</ErrorBanner>}
 
       <PrintSlip>
         <SupplierStatementSlip

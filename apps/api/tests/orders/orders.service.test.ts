@@ -81,6 +81,7 @@ describe("OrdersService idempotency fingerprint", () => {
     const tx = {
       findByClientRequestId: vi.fn(async () => stored),
       findOpenShiftForCashier: vi.fn().mockResolvedValue({ id: testId(1) }),
+      nextShiftOrderNumber: vi.fn().mockResolvedValue(1),
       loadExternalProducts: vi.fn().mockResolvedValue([product(1), product(2)]),
       lockStockItems: vi.fn().mockResolvedValue([{ id: testId(1), isActive: true }]),
       createOrder: vi.fn(
@@ -154,6 +155,7 @@ describe("OrdersService idempotency fingerprint", () => {
     const tx = {
       findByClientRequestId: vi.fn(async () => stored),
       findOpenShiftForCashier: vi.fn().mockResolvedValue({ id: testId(1) }),
+      nextShiftOrderNumber: vi.fn().mockResolvedValue(1),
       loadExternalProducts: vi.fn().mockResolvedValue([product(1)]),
       lockStockItems: vi.fn().mockResolvedValue([{ id: testId(1), isActive: true }]),
       createOrder: vi.fn(
@@ -228,6 +230,7 @@ function txForCreate(overrides: Record<string, unknown> = {}) {
   return {
     findByClientRequestId: vi.fn(async () => undefined),
     findOpenShiftForCashier: vi.fn(async () => ({ id: testId(1) })),
+    nextShiftOrderNumber: vi.fn(async () => 4),
     loadExternalProducts: vi.fn(async () => [product(1)]),
     lockStockItems: vi.fn(async () => [{ id: testId(1), isActive: true }]),
     createOrder: vi.fn(async () => testId(5)),
@@ -452,10 +455,12 @@ describe("OrdersService admin sales", () => {
     await new OrdersService(repo).create(orderInput, adminActor);
 
     expect(tx.findOpenShiftForCashier).not.toHaveBeenCalled();
+    expect(tx.nextShiftOrderNumber).not.toHaveBeenCalled();
     expect(tx.createOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         cashierId: testId(9),
         shiftId: null,
+        shiftOrderNumber: null,
         isAdminSale: true,
       }),
     );
@@ -468,10 +473,12 @@ describe("OrdersService admin sales", () => {
     await new OrdersService(repo).create(orderInput, cashierActor);
 
     expect(tx.findOpenShiftForCashier).toHaveBeenCalledWith(testId(7));
+    expect(tx.nextShiftOrderNumber).toHaveBeenCalledWith(testId(1));
     expect(tx.createOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         cashierId: testId(7),
         shiftId: testId(1),
+        shiftOrderNumber: 4,
         isAdminSale: false,
       }),
     );

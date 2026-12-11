@@ -38,6 +38,8 @@ export type ShiftEvent = {
 
 export type Shift = {
   id: string;
+  /** Counts up per branch (1, 2, 3…); printed on receipts. */
+  shiftNumber: number;
   status: "open" | "closed";
   cashierUserId: string;
   employeeId: string;

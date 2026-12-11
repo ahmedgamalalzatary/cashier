@@ -1,90 +1,221 @@
 import type { OrderDetail } from "@cashier/shared";
-import { formatMoney } from "@cashier/web-core/lib/format";
+import type { ReactNode } from "react";
+import {
+  receiptAmount,
+  receiptClock,
+  receiptDate,
+  receiptLineDetails,
+  receiptQuantity,
+  receiptTime,
+} from "@/models/receipt-model";
 
-const dateTime = new Intl.DateTimeFormat("ar-EG", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+/** Printed under the customer receipt, as on the shop's old paper. */
+const SHOP_ADDRESS = "العنوان: ممشى دله - مدخل نادى فاروق الرياضى - The Gate";
 
-export function OrderReceipt({ order }: { order: OrderDetail }) {
+const numberOrDash = (value: number | null) =>
+  value === null ? "—" : String(value);
+
+type ReceiptProps = {
+  order: OrderDetail;
+  /** When the paper comes out; a reprint shows its own time. */
+  printedAt: Date;
+};
+
+/** The customer's copy: logo, numbers, items, total, QR and address. */
+export function CustomerReceipt({ order, printedAt }: ReceiptProps) {
+  const discounted = Number(order.discountAmount) > 0;
   return (
     <article
-      id="pos-receipt"
-      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-5 py-6 text-ink"
-      aria-label={`إيصال الطلب ${order.orderNumber}`}
+      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-3 py-3 text-black"
+      aria-label={`إيصال العميل ${numberOrDash(order.shiftOrderNumber)}`}
     >
-      <header className="border-b-2 border-dotted border-ink/30 pb-4 text-center">
-        <p className="text-2xl font-bold">الكافيه</p>
-        <p className="mt-1 text-xs">إيصال بيع نقدي · تيك أواي</p>
+      <header className="flex items-start justify-between gap-2">
+        <div className="w-[56%] space-y-1 text-[11px]">
+          <PrintedAt printedAt={printedAt} />
+          <BoxedFact label="وردية" value={numberOrDash(order.shiftNumber)} />
+          <BoxedFact
+            label="رقم الاوردر"
+            value={numberOrDash(order.shiftOrderNumber)}
+            shaded
+          />
+        </div>
+        {/* A plain img: the desktop build is a static export without image optimization. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/receipt-logo.png"
+          alt="Biscofa"
+          className="w-[40%] object-contain"
+        />
       </header>
 
-      <dl className="my-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-muted">رقم الطلب</dt>
-        <dd className="text-left font-bold tnum" dir="ltr">
-          {order.orderNumber}
-        </dd>
-        <dt className="text-muted">التاريخ</dt>
-        <dd className="text-left">
-          {dateTime.format(new Date(order.createdAt))}
-        </dd>
-        <dt className="text-muted">الكاشير</dt>
-        <dd className="text-left">{order.cashierName}</dd>
-      </dl>
+      <p className="my-2 text-center text-sm font-bold">مستند خاص بالعميل فقط</p>
 
-      <table className="w-full border-collapse text-xs">
-        <thead>
-          <tr className="border-y border-dotted border-ink/30 text-muted">
-            <th className="py-2 text-right font-medium">الصنف</th>
-            <th className="py-2 text-center font-medium">الكمية</th>
-            <th className="py-2 text-left font-medium">الإجمالي</th>
-          </tr>
-        </thead>
-        <tbody>
-          {order.lines.map((line) => (
-            <tr key={line.id} className="align-top">
-              <td className="py-2 pe-2">
-                <span className="font-medium">{line.productName}</span>
-                <span className="block text-[10px] text-muted">
-                  {line.sizeName ? `${line.sizeName} · ` : ""}
-                  {formatMoney(line.unitPrice)}
-                </span>
-                {line.modifiers.map((modifier) => (
-                  <span
-                    key={modifier.id}
-                    className="block text-[10px] text-muted"
-                  >
-                    + {modifier.optionName} × {modifier.quantity}
-                  </span>
-                ))}
-              </td>
-              <td className="py-2 text-center tnum" dir="ltr">
-                {Number(line.quantity).toLocaleString("ar-EG", {
-                  maximumFractionDigits: 3,
-                })}
-              </td>
-              <td className="py-2 text-left font-medium tnum">
-                {formatMoney(line.lineSubtotal)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ReceiptTable order={order} />
 
-      <dl className="mt-3 space-y-1 border-t-2 border-dotted border-ink/30 pt-3 text-sm">
-        <ReceiptTotal label="الإجمالي قبل الخصم" value={order.subtotal} />
-        {Number(order.discountAmount) > 0 && (
-          <ReceiptTotal label="الخصم" value={`-${order.discountAmount}`} />
-        )}
-        <ReceiptTotal label="المطلوب" value={order.total} strong />
-        <ReceiptTotal label="المستلم" value={order.cashReceived} />
-        <ReceiptTotal label="الباقي" value={order.changeAmount} strong />
-      </dl>
+      {discounted && (
+        <dl className="mt-2 space-y-0.5 text-xs">
+          <ReceiptTotal label="الإجمالي قبل الخصم" value={order.subtotal} />
+          <ReceiptTotal label="الخصم" value={order.discountAmount} />
+        </dl>
+      )}
 
-      <footer className="mt-5 border-t border-dotted border-ink/30 pt-4 text-center text-xs">
-        <p className="font-medium">شكراً لزيارتكم</p>
-        <p className="mt-1 text-[10px] text-muted">نتمنى لكم يوماً سعيداً</p>
-      </footer>
+      <div className="mt-3 flex items-end justify-between gap-2">
+        <div className="flex flex-col items-center gap-1">
+          <FakeQrCode />
+          <SocialLine />
+        </div>
+        <div className="flex-1 text-center">
+          <p className="text-xs font-bold">الاجمالي العام</p>
+          <p className="mt-1 text-lg font-bold tnum" dir="ltr">
+            {receiptAmount(order.total)}
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-2 border border-black px-1 py-0.5 text-center text-[10px] font-bold">
+        {SHOP_ADDRESS}
+      </p>
     </article>
+  );
+}
+
+/** The preparation slip (تجهيز) handed to whoever makes the order. */
+export function KitchenTicket({ order, printedAt }: ReceiptProps) {
+  return (
+    <article
+      className="receipt-print-root mx-auto w-full max-w-[80mm] bg-white px-3 py-3 text-black"
+      aria-label={`تذكرة التجهيز ${numberOrDash(order.shiftOrderNumber)}`}
+    >
+      <header className="flex items-end justify-between gap-2 border-b border-black pb-2">
+        <p className="text-sm font-bold">نقطة التجهيز</p>
+        <div className="space-y-1 text-[11px]">
+          <p className="text-center text-2xl font-bold">تجهيز</p>
+          <PrintedAt printedAt={printedAt} />
+          <p className="border-2 border-black px-4 py-1 text-center text-base font-bold">
+            تيك أواي
+          </p>
+        </div>
+      </header>
+
+      <p className="border-b border-black py-2 text-sm font-bold">اسم العميل</p>
+
+      <div className="space-y-1 border-b border-black py-2 text-sm">
+        <TicketFact label="وقت طلب الأوردر">
+          <span className="font-bold tnum" dir="ltr">
+            {receiptClock(new Date(order.createdAt))}
+          </span>
+        </TicketFact>
+        <BoxedFact
+          label="رقم الاوردر"
+          value={numberOrDash(order.shiftOrderNumber)}
+          shaded
+        />
+      </div>
+
+      <div className="space-y-1 py-2 text-sm">
+        <TicketFact label="رقم البون">
+          <span className="tnum" dir="ltr">
+            {order.orderNumber}
+          </span>
+        </TicketFact>
+        <TicketFact label="وردية">
+          <span className="tnum">{numberOrDash(order.shiftNumber)}</span>
+        </TicketFact>
+        <TicketFact label="اسم الكاشير">{order.cashierName}</TicketFact>
+      </div>
+
+      <ReceiptTable order={order} />
+
+      <dl className="mt-2 text-sm">
+        <ReceiptTotal label="الإجمالي العام" value={order.total} strong />
+      </dl>
+    </article>
+  );
+}
+
+function PrintedAt({ printedAt }: { printedAt: Date }) {
+  return (
+    <dl
+      className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px]"
+      dir="ltr"
+    >
+      <dt>Date:</dt>
+      <dd className="tnum">{receiptDate(printedAt)}</dd>
+      <dt>Time:</dt>
+      <dd className="tnum">{receiptTime(printedAt)}</dd>
+    </dl>
+  );
+}
+
+function BoxedFact({
+  label,
+  value,
+  shaded = false,
+}: {
+  label: string;
+  value: string;
+  shaded?: boolean;
+}) {
+  return (
+    <div className="flex items-stretch gap-1 text-xs">
+      <span className="border border-black px-1.5 py-0.5 font-bold">
+        {label}
+      </span>
+      <span
+        className={`flex-1 border border-black px-1.5 py-0.5 text-center font-bold tnum ${
+          shaded ? "bg-black/10" : ""
+        }`}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function TicketFact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-3">
+      <span className="min-w-24 font-bold">{label}</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function ReceiptTable({ order }: { order: OrderDetail }) {
+  return (
+    <table className="w-full border-collapse border border-black text-[11px]">
+      <thead>
+        <tr>
+          <th className="border border-black px-1 py-1 text-right">الصنف</th>
+          <th className="border border-black px-1 py-1">كمية</th>
+          <th className="border border-black px-1 py-1">سعر</th>
+          <th className="border border-black px-1 py-1">إجمالي</th>
+        </tr>
+      </thead>
+      <tbody>
+        {order.lines.map((line) => (
+          <tr key={line.id} className="align-top">
+            <td className="border-x border-black px-1 py-1">
+              <span className="font-bold">{line.productName}</span>
+              {receiptLineDetails(line).map((detail) => (
+                <span key={detail} className="block text-[10px]">
+                  {detail}
+                </span>
+              ))}
+            </td>
+            <td className="border-x border-black px-1 py-1 text-center tnum" dir="ltr">
+              {receiptQuantity(line.quantity)}
+            </td>
+            <td className="border-x border-black px-1 py-1 text-center tnum" dir="ltr">
+              {receiptAmount(line.unitPrice)}
+            </td>
+            <td className="border-x border-black px-1 py-1 text-center tnum" dir="ltr">
+              {receiptAmount(line.lineSubtotal)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -104,7 +235,60 @@ function ReceiptTotal({
       }`}
     >
       <dt>{label}</dt>
-      <dd className="tnum">{formatMoney(value)}</dd>
+      <dd className="tnum" dir="ltr">
+        {receiptAmount(value)}
+      </dd>
     </div>
+  );
+}
+
+/**
+ * A printed placeholder that looks like a QR code. It links nowhere: the shop
+ * asked for the look of the old receipt, not a working code.
+ */
+function FakeQrCode() {
+  const size = 21;
+  const finder = (x: number, y: number) =>
+    x < 7 && y < 7 ? [x, y] : x >= size - 7 && y < 7 ? [x - (size - 7), y] : x < 7 && y >= size - 7 ? [x, y - (size - 7)] : null;
+  const cells: Array<[number, number]> = [];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const local = finder(x, y);
+      const dark = local
+        ? Math.max(Math.abs(local[0] - 3), Math.abs(local[1] - 3)) !== 2
+        : (x * 7 + y * 13 + x * y) % 5 < 2;
+      if (dark) cells.push([x, y]);
+    }
+  return (
+    <svg
+      role="img"
+      aria-label="رمز QR"
+      viewBox={`-1 -1 ${size + 2} ${size + 2}`}
+      className="size-20"
+      shapeRendering="crispEdges"
+    >
+      <rect x={-1} y={-1} width={size + 2} height={size + 2} fill="#fff" />
+      {cells.map(([x, y]) => (
+        <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#000" />
+      ))}
+    </svg>
+  );
+}
+
+/** Printed social icons beside the shop name, as on the old receipt. */
+function SocialLine() {
+  return (
+    <p className="flex items-center gap-1 text-xs font-bold" dir="ltr">
+      {["f", "◎", "✆"].map((mark) => (
+        <span
+          key={mark}
+          aria-hidden="true"
+          className="flex size-4 items-center justify-center rounded-full bg-black text-[9px] leading-none text-white"
+        >
+          {mark}
+        </span>
+      ))}
+      <span>Biscofa</span>
+    </p>
   );
 }

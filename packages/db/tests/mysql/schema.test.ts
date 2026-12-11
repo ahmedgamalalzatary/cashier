@@ -248,6 +248,96 @@ describe("fresh desktop schema", () => {
     expect(await db!.select().from(schema.shifts)).toHaveLength(2);
   });
 
+  it("numbers the shifts and sales a PC already has, in time order, without queuing uploads", async () => {
+    const shiftAt = (branchId: string, actor: Awaited<ReturnType<typeof cashier>>, openedAt: string) =>
+      db!
+        .insert(schema.shifts)
+        .values({
+          branchId,
+          ...actor,
+          openingFloat: "0.00",
+          openedAt: new Date(openedAt),
+          status: "closed",
+          openSlot: null,
+        })
+        .$returningId();
+    const sale = (
+      branchId: string,
+      cashierId: string,
+      shiftId: string | null,
+      createdAt: string,
+    ) =>
+      db!
+        .insert(schema.orders)
+        .values({
+          branchId,
+          orderNumber: `POS-${createdAt}`,
+          clientRequestId: crypto.randomUUID(),
+          requestFingerprint: "f".repeat(64),
+          cashierId,
+          shiftId,
+          isAdminSale: shiftId === null,
+          subtotal: "10.00",
+          total: "10.00",
+          cashReceived: "10.00",
+          changeAmount: "0.00",
+          createdAt: new Date(createdAt),
+        })
+        .$returningId();
+    const shop = await branch("Shop");
+    const other = await branch("Other");
+    const ali = await cashier(shop, "ali");
+    const mona = await cashier(other, "mona");
+    // opened out of insert order: the number follows the opening time
+    const [later] = await shiftAt(shop, ali, "2026-12-02T08:00:00Z");
+    const [earlier] = await shiftAt(shop, ali, "2026-12-01T08:00:00Z");
+    const [otherShift] = await shiftAt(other, mona, "2026-12-03T08:00:00Z");
+    const [secondSale] = await sale(shop, ali.cashierUserId, earlier.id, "2026-12-01T10:00:00Z");
+    const [firstSale] = await sale(shop, ali.cashierUserId, earlier.id, "2026-12-01T09:00:00Z");
+    const [laterSale] = await sale(shop, ali.cashierUserId, later.id, "2026-12-02T09:00:00Z");
+    const [adminSale] = await sale(shop, ali.cashierUserId, null, "2026-12-01T09:30:00Z");
+    // rows as a PC that predates the numbers holds them
+    await connection!.query("SET @cashier_sync_apply = 1");
+    await connection!.query("UPDATE shifts SET shift_number = 0");
+    await connection!.query("UPDATE orders SET shift_order_number = NULL");
+    await connection!.query("DELETE FROM sync_outbox");
+    await connection!.query("SET @cashier_sync_apply = NULL");
+
+    const migration = fs
+      .readdirSync(path.join(packageRoot, "drizzle"))
+      .find((name) =>
+        fs
+          .readFileSync(path.join(packageRoot, "drizzle", name), "utf8")
+          .includes("ADD `shift_order_number`"),
+      )!;
+    // only the numbering step: from switching upload capture off to back on
+    const statements = fs
+      .readFileSync(path.join(packageRoot, "drizzle", migration), "utf8")
+      .split("--> statement-breakpoint")
+      .map((statement) => statement.trim());
+    const numbering = statements.slice(
+      statements.indexOf("SET @cashier_sync_apply = 1;"),
+      statements.indexOf("SET @cashier_sync_apply = NULL;") + 1,
+    );
+    expect(numbering).toHaveLength(4);
+    for (const statement of numbering) await connection!.query(statement);
+
+    const shiftNumbers = new Map(
+      (await db!.select().from(schema.shifts)).map((row) => [row.id, row.shiftNumber]),
+    );
+    expect(shiftNumbers.get(earlier.id)).toBe(1);
+    expect(shiftNumbers.get(later.id)).toBe(2);
+    expect(shiftNumbers.get(otherShift.id)).toBe(1);
+    const saleNumbers = new Map(
+      (await db!.select().from(schema.orders)).map((row) => [row.id, row.shiftOrderNumber]),
+    );
+    expect(saleNumbers.get(firstSale.id)).toBe(1);
+    expect(saleNumbers.get(secondSale.id)).toBe(2);
+    expect(saleNumbers.get(laterSale.id)).toBe(1);
+    expect(saleNumbers.get(adminSale.id)).toBeNull();
+    expect(await db!.select().from(schema.syncOutbox)).toHaveLength(0);
+  });
+
   it("enforces branch-scoped foreign keys and preserves numeric external IDs", async () => {
     const first = await branch("First");
     const second = await branch("Second");

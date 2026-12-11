@@ -19,7 +19,7 @@ import { OrderWasteModal } from "@/components/orders/order-waste-modal";
 import { RefundOrderModal } from "@/components/refunds/refund-order-modal";
 import { PrintSlip } from "@/components/print/print-slip";
 import { usePrintSlip } from "@/components/print/use-print-slip";
-import { OrderReceipt } from "@/components/pos/order-receipt";
+import { CustomerReceipt } from "@/components/pos/order-receipt";
 import { IconButton } from "@cashier/web-core/components/ui/icon-button";
 import { Badge } from "@cashier/web-core/components/ui/badge";
 import { DataTable, type DataColumn } from "@cashier/web-core/components/ui/data-table";
@@ -57,16 +57,23 @@ export default function OrdersPage() {
   const [cashierId, setCashierId] = useState("");
   const [day, setDay] = useState("");
   const [error, setError] = useState("");
+  // Loading the order to print failed (the printer's own problems are slipError).
   const [printError, setPrintError] = useState("");
-  const { printing, print } = usePrintSlip<OrderDetail>();
+  const {
+    printing,
+    print,
+    printError: slipError,
+  } = usePrintSlip<OrderDetail>();
+  const [printedAt, setPrintedAt] = useState(() => new Date());
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [wastingOrder, setWastingOrder] = useState<OrderSummary | null>(null);
 
   // The list owns a single receipt so a second print cannot leave the first
-  // slip behind; the dialog reads it, then this clears on afterprint.
+  // slip behind; it clears once printed (or on afterprint for a print window).
   const printNow = (order: OrderDetail) => {
     setPrintError("");
-    print(order);
+    setPrintedAt(new Date());
+    void print(order);
   };
 
   const load = () =>
@@ -271,13 +278,13 @@ export default function OrdersPage() {
           </StatStrip>
 
           {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
-          {printError && (
-            <ErrorBanner className="mb-4">{printError}</ErrorBanner>
+          {(printError || slipError) && (
+            <ErrorBanner className="mb-4">{printError || slipError}</ErrorBanner>
           )}
 
           {printing && (
             <PrintSlip>
-              <OrderReceipt order={printing} />
+              <CustomerReceipt order={printing} printedAt={printedAt} />
             </PrintSlip>
           )}
 

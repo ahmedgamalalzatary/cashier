@@ -17,6 +17,8 @@ function order(overrides: Partial<OrderSummary> & Pick<OrderSummary, "id">) {
     cashierId: testId(1),
     cashierName: "أحمد",
     shiftId: testId(1),
+    shiftNumber: 1,
+    shiftOrderNumber: 1,
     subtotal: "100.00",
     discountType: null,
     discountValue: null,

@@ -25,8 +25,8 @@ describe("orders feature boundaries", () => {
   it("opens one order on its own route with a reprintable receipt", () => {
     const page = read("src/app/orders/detail/page.tsx");
     expect(page).toContain("getOrder");
-    expect(page).toContain("OrderReceipt");
-    expect(page).toContain("window.print()");
+    expect(page).toContain("CustomerReceipt");
+    expect(page).toContain("usePrintAction");
     expect(page).toContain("quantity(modifier.quantity)");
   });
 
