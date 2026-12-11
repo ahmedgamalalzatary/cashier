@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.2.9"
+version = "0.2.10"
 description = "A Tauri App"
 authors = ["you"]
 license = ""
@@ -29,7 +29,9 @@ getrandom = "0.3"
 tauri-plugin-updater = "2"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_System_Com"] }
 # Same versions as Tauri's own WebView2 bindings, so the controller types match.
 webview2-com = "0.39"
 windows-core = "0.62"
+# Windows' own PDF reader turns a receipt into an image for the printer.
+windows = { version = "0.62", features = ["Foundation", "Data_Pdf", "Storage", "Storage_Streams", "Graphics_Imaging", "UI"] }

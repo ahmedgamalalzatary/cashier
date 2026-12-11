@@ -1,6 +1,12 @@
-//! Printing without the browser's print window. An 80mm receipt goes straight
-//! to the PC's default printer; an A4 document opens only the Windows printer
+//! Printing without the browser's print window. A receipt goes straight to
+//! the PC's default printer; an A4 document opens only the Windows printer
 //! picker, because the default printer is the receipt printer.
+//!
+//! A receipt is printed as a picture: WebView2 saves the page as a PDF (its
+//! layout is exact), Windows' own PDF reader turns it into an image as wide as
+//! the printer's printable area, and the image goes to the printer through GDI.
+//! Sending the page to a thermal printer through WebView2's own printing moved
+//! the receipt about 1cm to the side, which cut off its left edge.
 
 /// Receipt paper: anything outside this is a measuring mistake, not a receipt.
 const MIN_WIDTH_MM: f64 = 40.0;
@@ -17,6 +23,18 @@ fn page_inches(width_mm: f64, height_mm: f64) -> Result<(f64, f64), String> {
         return Err(format!("مقاس الإيصال غير صالح: {width_mm}×{height_mm} مم"));
     }
     Ok((width_mm / MM_PER_INCH, height_mm / MM_PER_INCH))
+}
+
+/// Windows paper sizes are in tenths of a millimetre.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn paper_tenths_mm(mm: f64) -> i16 {
+    (mm * 10.0).round().clamp(1.0, f64::from(i16::MAX)) as i16
+}
+
+/// How many printer dots cover a length, rounded up so nothing is lost.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn dots_for_mm(mm: f64, dots_per_inch: i32) -> i32 {
+    (mm / MM_PER_INCH * f64::from(dots_per_inch)).ceil() as i32
 }
 
 /// What the cashier reads when the printer did not take the receipt.
@@ -46,11 +64,13 @@ pub async fn print_receipt(
     width_mm: f64,
     height_mm: f64,
 ) -> Result<(), String> {
-    let (width, height) = page_inches(width_mm, height_mm)?;
+    page_inches(width_mm, height_mm)?;
     let (sender, mut receiver) = tauri::async_runtime::channel::<Result<(), String>>(1);
     webview
         .with_webview(move |platform| {
-            if let Err(error) = native::print_silently(&platform, width, height, sender.clone()) {
+            if let Err(error) =
+                native::print_as_image(&platform, width_mm, height_mm, sender.clone())
+            {
                 let _ = sender.try_send(Err(error));
             }
         })
@@ -80,33 +100,43 @@ pub async fn print_dialog(webview: tauri::Webview) -> Result<(), String> {
 
 #[cfg(windows)]
 mod native {
-    use super::{PrintOutcome, outcome_message};
+    use super::{PrintOutcome, dots_for_mm, outcome_message, page_inches, paper_tenths_mm};
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use tauri::webview::PlatformWebview;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
-        COREWEBVIEW2_PRINT_STATUS_PRINTER_UNAVAILABLE, COREWEBVIEW2_PRINT_STATUS_SUCCEEDED,
-        ICoreWebView2, ICoreWebView2_2, ICoreWebView2_16, ICoreWebView2Environment6,
+        ICoreWebView2, ICoreWebView2_2, ICoreWebView2_7, ICoreWebView2_16,
+        ICoreWebView2Environment6,
     };
-    use webview2_com::PrintCompletedHandler;
-    use windows_core::Interface;
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows_core::{HSTRING, Interface};
 
     type Reply = tauri::async_runtime::Sender<Result<(), String>>;
+
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
 
     fn core_webview(platform: &PlatformWebview) -> Result<ICoreWebView2, String> {
         // SAFETY: called on the webview's own thread inside `with_webview`.
         unsafe { platform.controller().CoreWebView2() }.map_err(|error| error.to_string())
     }
 
-    pub fn print_silently(
+    pub fn print_as_image(
         platform: &PlatformWebview,
-        width_inches: f64,
-        height_inches: f64,
+        width_mm: f64,
+        height_mm: f64,
         reply: Reply,
     ) -> Result<(), String> {
+        let (width_inches, height_inches) = page_inches(width_mm, height_mm)?;
         let webview = core_webview(platform)?;
-        let printing: ICoreWebView2_16 = webview
-            .cast()
-            .map_err(|_| "نسخة WebView2 على هذا الجهاز قديمة ولا تدعم الطباعة المباشرة".to_string())?;
+        let to_pdf: ICoreWebView2_7 = webview.cast().map_err(|_| {
+            "نسخة WebView2 على هذا الجهاز قديمة ولا تدعم الطباعة المباشرة".to_string()
+        })?;
+        let pdf = std::env::temp_dir().join(format!(
+            "cashier-receipt-{}-{}.pdf",
+            std::process::id(),
+            NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+        ));
         // SAFETY: COM calls on the webview's own thread with live interfaces.
         unsafe {
             let environment: ICoreWebView2Environment6 = webview
@@ -129,21 +159,24 @@ mod native {
                 .and_then(|_| settings.SetShouldPrintBackgrounds(true))
                 .and_then(|_| settings.SetShouldPrintHeaderAndFooter(false))
                 .map_err(|error| error.to_string())?;
-            let handler = PrintCompletedHandler::create(Box::new(move |result, status| {
-                let outcome = if result.is_err() {
-                    PrintOutcome::Failed
-                } else if status == COREWEBVIEW2_PRINT_STATUS_SUCCEEDED {
-                    PrintOutcome::Printed
-                } else if status == COREWEBVIEW2_PRINT_STATUS_PRINTER_UNAVAILABLE {
-                    PrintOutcome::PrinterUnavailable
-                } else {
-                    PrintOutcome::Failed
-                };
-                let _ = reply.try_send(outcome_message(outcome));
+            let saved = pdf.clone();
+            let handler = PrintToPdfCompletedHandler::create(Box::new(move |result, ok| {
+                if result.is_err() || !ok {
+                    let _ = std::fs::remove_file(&saved);
+                    let _ = reply.try_send(outcome_message(PrintOutcome::Failed));
+                    return Ok(());
+                }
+                // Reading the PDF and printing waits on Windows; not on the
+                // webview's thread, which must stay free for the screen.
+                std::thread::spawn(move || {
+                    let printed = image::print_pdf(&saved, width_mm, height_mm);
+                    let _ = std::fs::remove_file(&saved);
+                    let _ = reply.try_send(printed);
+                });
                 Ok(())
             }));
-            printing
-                .Print(&settings, &handler)
+            to_pdf
+                .PrintToPdf(&HSTRING::from(pdf.as_os_str()), &settings, &handler)
                 .map_err(|error| error.to_string())
         }
     }
@@ -156,6 +189,300 @@ mod native {
         unsafe { printing.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM) }
             .map_err(|error| error.to_string())
     }
+
+    /// The PDF → image → printer half, on a worker thread.
+    mod image {
+        use super::{Path, PrintOutcome, dots_for_mm, outcome_message, paper_tenths_mm};
+        use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+        use windows::Graphics::Imaging::{
+            BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform,
+            ColorManagementMode, ExifOrientationMode,
+        };
+        use windows::Storage::StorageFile;
+        use windows::Storage::Streams::InMemoryRandomAccessStream;
+        use windows::UI::Color;
+        use windows_core::HSTRING;
+        use windows_sys::Win32::Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDCW, DEVMODEW, DIB_RGB_COLORS,
+            DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, DeleteDC, GetDeviceCaps, HDC, HORZRES,
+            LOGPIXELSX, SRCCOPY, StretchDIBits,
+        };
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, DocumentPropertiesW, GetDefaultPrinterW, OpenPrinterW, PRINTER_HANDLE,
+        };
+        use windows_sys::Win32::Storage::Xps::{DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
+        use windows_sys::Win32::System::Com::{
+            COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+        };
+
+        /// DocumentPropertiesW modes (wingdi.h).
+        const DM_IN_BUFFER: u32 = 8;
+        const DM_OUT_BUFFER: u32 = 2;
+        /// A paper size the caller gives in width and length (wingdi.h).
+        const DMPAPER_USER: i16 = 256;
+
+        fn unavailable() -> String {
+            outcome_message(PrintOutcome::PrinterUnavailable).unwrap_err()
+        }
+
+        fn failed(step: &str, error: impl std::fmt::Display) -> String {
+            log::error!("receipt print: {step}: {error}");
+            outcome_message(PrintOutcome::Failed).unwrap_err()
+        }
+
+        pub fn print_pdf(pdf: &Path, width_mm: f64, height_mm: f64) -> Result<(), String> {
+            // SAFETY: plain COM start-up for this worker thread, undone below.
+            let started = unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) };
+            let printed = print_on_this_thread(pdf, width_mm, height_mm);
+            if started >= 0 {
+                // SAFETY: pairs the successful CoInitializeEx above.
+                unsafe { CoUninitialize() };
+            }
+            printed
+        }
+
+        fn print_on_this_thread(pdf: &Path, width_mm: f64, height_mm: f64) -> Result<(), String> {
+            let printer = Printer::open_default(width_mm, height_mm)?;
+            let document = StorageFile::GetFileFromPathAsync(&HSTRING::from(pdf.as_os_str()))
+                .and_then(|file| file.join())
+                .and_then(|file| PdfDocument::LoadFromFileAsync(&file))
+                .and_then(|document| document.join())
+                .map_err(|error| failed("open pdf", error))?;
+            let pages = document
+                .PageCount()
+                .map_err(|error| failed("pages", error))?;
+            let mut images = Vec::new();
+            for index in 0..pages {
+                images.push(
+                    render_page(&document, index, printer.width_dots)
+                        .map_err(|error| failed("render", error))?,
+                );
+            }
+            printer.print(&images)
+        }
+
+        /// One PDF page as top-down BGRA pixels, `width` dots wide.
+        struct PageImage {
+            width: i32,
+            height: i32,
+            pixels: Vec<u8>,
+        }
+
+        fn render_page(
+            document: &PdfDocument,
+            index: u32,
+            width: i32,
+        ) -> windows_core::Result<PageImage> {
+            let page = document.GetPage(index)?;
+            let options = PdfPageRenderOptions::new()?;
+            options.SetDestinationWidth(width as u32)?;
+            options.SetBackgroundColor(Color {
+                A: 255,
+                R: 255,
+                G: 255,
+                B: 255,
+            })?;
+            let stream = InMemoryRandomAccessStream::new()?;
+            page.RenderWithOptionsToStreamAsync(&stream, &options)?
+                .join()?;
+            let decoder = BitmapDecoder::CreateAsync(&stream)?.join()?;
+            let pixels = decoder
+                .GetPixelDataTransformedAsync(
+                    BitmapPixelFormat::Bgra8,
+                    BitmapAlphaMode::Ignore,
+                    &BitmapTransform::new()?,
+                    ExifOrientationMode::IgnoreExifOrientation,
+                    ColorManagementMode::DoNotColorManage,
+                )?
+                .join()?
+                .DetachPixelData()?;
+            Ok(PageImage {
+                width: decoder.PixelWidth()? as i32,
+                height: decoder.PixelHeight()? as i32,
+                pixels: pixels.to_vec(),
+            })
+        }
+
+        /// The default printer, set to the receipt's paper size.
+        struct Printer {
+            dc: HDC,
+            width_dots: i32,
+        }
+
+        impl Printer {
+            fn open_default(width_mm: f64, height_mm: f64) -> Result<Self, String> {
+                let name = default_printer_name().ok_or_else(unavailable)?;
+                let mode = receipt_mode(&name, width_mm, height_mm)?;
+                // SAFETY: `name` is NUL-terminated and `mode` is a full DEVMODEW
+                // buffer from the driver; both outlive the call.
+                let dc = unsafe {
+                    CreateDCW(
+                        windows_sys::w!("WINSPOOL"),
+                        name.as_ptr(),
+                        std::ptr::null(),
+                        mode.as_ptr().cast::<DEVMODEW>(),
+                    )
+                };
+                if dc.is_null() {
+                    return Err(unavailable());
+                }
+                // SAFETY: a live printer DC.
+                let (printable, dpi) = unsafe {
+                    (
+                        GetDeviceCaps(dc, HORZRES as i32),
+                        GetDeviceCaps(dc, LOGPIXELSX as i32),
+                    )
+                };
+                // The printable width the driver reports, never wider than the
+                // receipt asked for (a wider image would only be cut).
+                let width_dots = printable.min(dots_for_mm(width_mm, dpi)).max(1);
+                Ok(Self { dc, width_dots })
+            }
+
+            fn print(&self, images: &[PageImage]) -> Result<(), String> {
+                let title: Vec<u16> = "Cashier receipt\0".encode_utf16().collect();
+                let info = DOCINFOW {
+                    cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+                    lpszDocName: title.as_ptr(),
+                    lpszOutput: std::ptr::null(),
+                    lpszDatatype: std::ptr::null(),
+                    fwType: 0,
+                };
+                // SAFETY: a live printer DC and a DOCINFOW that outlives the call.
+                if unsafe { StartDocW(self.dc, &info) } <= 0 {
+                    return Err(unavailable());
+                }
+                for image in images {
+                    // SAFETY: between StartDocW and EndDoc on a live DC; the
+                    // pixels are `width × height` BGRA rows, top row first.
+                    let drawn = unsafe {
+                        StartPage(self.dc);
+                        let header = BITMAPINFO {
+                            bmiHeader: BITMAPINFOHEADER {
+                                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                                biWidth: image.width,
+                                biHeight: -image.height,
+                                biPlanes: 1,
+                                biBitCount: 32,
+                                biCompression: BI_RGB,
+                                biSizeImage: 0,
+                                biXPelsPerMeter: 0,
+                                biYPelsPerMeter: 0,
+                                biClrUsed: 0,
+                                biClrImportant: 0,
+                            },
+                            bmiColors: [std::mem::zeroed()],
+                        };
+                        let height = image.height * self.width_dots / image.width.max(1);
+                        let lines = StretchDIBits(
+                            self.dc,
+                            0,
+                            0,
+                            self.width_dots,
+                            height,
+                            0,
+                            0,
+                            image.width,
+                            image.height,
+                            image.pixels.as_ptr().cast(),
+                            &header,
+                            DIB_RGB_COLORS,
+                            SRCCOPY,
+                        );
+                        EndPage(self.dc);
+                        lines
+                    };
+                    if drawn <= 0 {
+                        // SAFETY: closes the document opened above.
+                        unsafe { EndDoc(self.dc) };
+                        return Err(failed("draw", "StretchDIBits drew nothing"));
+                    }
+                }
+                // SAFETY: closes the document opened above.
+                if unsafe { EndDoc(self.dc) } <= 0 {
+                    return Err(unavailable());
+                }
+                outcome_message(PrintOutcome::Printed)
+            }
+        }
+
+        impl Drop for Printer {
+            fn drop(&mut self) {
+                // SAFETY: the DC this value created and owns.
+                unsafe { DeleteDC(self.dc) };
+            }
+        }
+
+        fn default_printer_name() -> Option<Vec<u16>> {
+            let mut length = 0u32;
+            // SAFETY: the first call only asks for the length.
+            unsafe { GetDefaultPrinterW(std::ptr::null_mut(), &mut length) };
+            if length == 0 {
+                return None;
+            }
+            let mut name = vec![0u16; length as usize];
+            // SAFETY: `name` holds `length` characters, as the driver asked.
+            (unsafe { GetDefaultPrinterW(name.as_mut_ptr(), &mut length) } != 0).then_some(name)
+        }
+
+        /// The driver's own settings for the printer, with the receipt's
+        /// paper size; returned as the whole DEVMODEW buffer (it carries
+        /// driver data after the public fields).
+        fn receipt_mode(name: &[u16], width_mm: f64, height_mm: f64) -> Result<Vec<u8>, String> {
+            let mut handle = PRINTER_HANDLE::default();
+            // SAFETY: `name` is NUL-terminated; `handle` receives the printer.
+            if unsafe { OpenPrinterW(name.as_ptr(), &mut handle, std::ptr::null()) } == 0 {
+                return Err(unavailable());
+            }
+            // SAFETY: a live printer handle; the first call asks for the size,
+            // the next ones read and update a buffer of that size.
+            let mode = unsafe {
+                let size = DocumentPropertiesW(
+                    std::ptr::null_mut(),
+                    handle,
+                    name.as_ptr(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    0,
+                );
+                if size < std::mem::size_of::<DEVMODEW>() as i32 {
+                    None
+                } else {
+                    let mut buffer = vec![0u8; size as usize];
+                    let mode = buffer.as_mut_ptr().cast::<DEVMODEW>();
+                    let read = DocumentPropertiesW(
+                        std::ptr::null_mut(),
+                        handle,
+                        name.as_ptr(),
+                        mode,
+                        std::ptr::null(),
+                        DM_OUT_BUFFER,
+                    );
+                    if read < 0 {
+                        None
+                    } else {
+                        let paper = &mut (*mode).Anonymous1.Anonymous1;
+                        paper.dmPaperSize = DMPAPER_USER;
+                        paper.dmPaperWidth = paper_tenths_mm(width_mm);
+                        paper.dmPaperLength = paper_tenths_mm(height_mm);
+                        (*mode).dmFields |= DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
+                        let merged = DocumentPropertiesW(
+                            std::ptr::null_mut(),
+                            handle,
+                            name.as_ptr(),
+                            mode,
+                            mode,
+                            DM_IN_BUFFER | DM_OUT_BUFFER,
+                        );
+                        (merged >= 0).then_some(buffer)
+                    }
+                }
+            };
+            // SAFETY: the handle opened above.
+            unsafe { ClosePrinter(handle) };
+            mode.ok_or_else(unavailable)
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -164,10 +491,10 @@ mod native {
 
     const UNSUPPORTED: &str = "الطباعة المباشرة متاحة على ويندوز فقط";
 
-    pub fn print_silently(
+    pub fn print_as_image(
         _platform: &PlatformWebview,
-        _width_inches: f64,
-        _height_inches: f64,
+        _width_mm: f64,
+        _height_mm: f64,
         _reply: tauri::async_runtime::Sender<Result<(), String>>,
     ) -> Result<(), String> {
         Err(UNSUPPORTED.to_string())
@@ -201,6 +528,21 @@ mod tests {
         ] {
             assert!(page_inches(width, height).is_err(), "{width}x{height}");
         }
+    }
+
+    #[test]
+    fn gives_the_driver_the_paper_in_tenths_of_a_millimetre() {
+        assert_eq!(paper_tenths_mm(72.0), 720);
+        assert_eq!(paper_tenths_mm(123.46), 1235);
+        // A Windows paper field holds at most 3276.7mm.
+        assert_eq!(paper_tenths_mm(5000.0), i16::MAX);
+    }
+
+    #[test]
+    fn rounds_the_image_up_to_whole_printer_dots() {
+        // 72mm at 203 dots per inch is the printer's 576-dot head (575.5 → 576).
+        assert_eq!(dots_for_mm(72.0, 203), 576);
+        assert_eq!(dots_for_mm(25.4, 300), 300);
     }
 
     #[test]
