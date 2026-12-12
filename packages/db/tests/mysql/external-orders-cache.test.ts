@@ -80,17 +80,19 @@ describe("cached external orders", () => {
     await repository.insertUnseen([
       order(51, { customerName: "خصم 50% اليوم" }),
       order(52, { customerName: "كوبون 50 ريال" }),
+      order(53, { customerName: "A_B" }),
+      order(54, { customerName: "AxB" }),
+      order(55, { customerName: "A\\B" }),
     ]);
     const authorization = await loginAs(createApp(db, appOptions), "admin");
 
-    const response = await request(createApp(db, appOptions))
-      .get("/api/orders/external")
-      .query({ search: "50%", page: 1, pageSize: 10 })
-      .set(authorization);
-
-    expect(response.status).toBe(200);
-    expect(response.body.data.map((row: { id: number }) => row.id)).toEqual([
-      51,
-    ]);
+    for (const [search, expected] of [["50%", 51], ["A_B", 53], ["A\\B", 55]] as const) {
+      const response = await request(createApp(db, appOptions))
+        .get("/api/orders/external")
+        .query({ search, page: 1, pageSize: 10 })
+        .set(authorization)
+        .expect(200);
+      expect(response.body.data.map((row: { id: number }) => row.id), search).toEqual([expected]);
+    }
   });
 });

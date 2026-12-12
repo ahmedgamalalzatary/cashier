@@ -223,7 +223,7 @@ function clean() {
     fs.rmSync(directory, { recursive: true, force: true });
 }
 
-describe.skipIf(!interpreter)("the restore procedure as written", () => {
+describe.skipIf(!interpreter)(interpreter ? "the restore procedure as written" : "restore skipped: no compatible shell", () => {
   it("is made of bash blocks", () => {
     expect(blocks().length).toBeGreaterThan(10);
   });

@@ -57,6 +57,7 @@ describe("cashier POS shift entry points", () => {
     expect(screen.getByRole("button", { name: "سجل وردياتي" })).toBeEnabled();
     expect(screen.queryByRole("link", { name: /سجل الورديات/ })).toBeNull();
 
+    await waitFor(() => expect(data.resolveCatalog).toBeTypeOf("function"));
     data.resolveCatalog!();
 
     await waitFor(() => expect(open).toBeEnabled());

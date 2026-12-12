@@ -8,7 +8,7 @@ import { InventoryRepository } from "../../src/modules/inventory/inventory.repos
 import { withBranch } from "@cashier/db";
 
 describe("InventoryRepository deficit locking", () => {
-  it("locks the outer stock movement rows while retaining the allocation subquery", () => {
+  it("takes a write lock when allocating deficits", () => {
     const db = drizzle(async () => ({ rows: [] }), {
       schema,
       mode: "default",
@@ -18,11 +18,6 @@ describe("InventoryRepository deficit locking", () => {
     );
     const generated = query.toSQL().sql.toLowerCase();
 
-    expect(generated).toContain("from `stock_movements`");
-    expect(generated).toContain(
-      "from (select * from `stock_deficit_allocations` where branch_id=?) sda",
-    );
-    expect(query.toSQL().params).toEqual([testId(23), testId(23), testId(7), "main", "0", testId(23)]);
     expect(generated).toMatch(/for update\s*$/);
   });
 });

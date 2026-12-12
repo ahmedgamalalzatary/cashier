@@ -18,7 +18,7 @@ import {
   stockBatches,
   stockMovements,
 } from "@cashier/db";
-import { appOptions, db, nextTestItemCode } from "../support/api-setup.js";
+import { itemCodeFor, appOptions, db, nextTestItemCode } from "../support/api-setup.js";
 import { createUser, loginAs } from "../support/api-helpers.js";
 
 const app = () => createApp(db, appOptions);
@@ -339,7 +339,7 @@ describe("external-product POS orders", () => {
       expect.objectContaining({
         quantity: "0.010",
         batchId: fixture.batchId,
-        itemCode: expect.any(Number),
+        itemCode: await itemCodeFor(fixture.itemId),
       }),
       expect.objectContaining({ quantity: "0.070", batchId: null }),
     ]);

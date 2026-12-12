@@ -11,7 +11,7 @@ import {
   stockMovements,
   wasteEntries,
 } from "@cashier/db";
-import { db } from "../support/api-setup.js";
+import { itemCodeFor, db } from "../support/api-setup.js";
 import { createUser } from "../support/api-helpers.js";
 import {
   app,
@@ -70,7 +70,7 @@ describe("refunds", () => {
     expect(asAdmin.body.lines[0].returnedCost).toBe("3.00");
     // the gross line amount is the pre-discount value, kept beside the cash refund
     expect(asAdmin.body.lines[0].grossAmount).toBe("10.00");
-    expect(asAdmin.body.lines[0].itemCode).toEqual(expect.any(Number));
+    expect(asAdmin.body.lines[0].itemCode).toEqual(await itemCodeFor(fixture.itemId));
     // the order now reports the partial refund on its own row
     const detail = await request(app())
       .get(`/api/orders/${fixture.orderId}`)

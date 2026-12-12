@@ -133,7 +133,7 @@ export async function soldResaleOrder(authorization: {
       unitCost: "3.000000",
     }),
   );
-  return { orderId: order.id, lineId: line.id };
+  return { orderId: order.id, lineId: line.id, itemId: item.id };
 }
 
 export async function soldExternalOrder(authorization: {

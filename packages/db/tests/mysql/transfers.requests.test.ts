@@ -2,7 +2,7 @@ import { beforeEach, it } from "../support/ids.js";
 import { describe, expect } from "vitest";
 import request from "supertest";
 import { transferRequests } from "@cashier/db";
-import { db } from "../support/api-setup.js";
+import { itemCodeFor, db } from "../support/api-setup.js";
 import {
   app,
   createItem,
@@ -51,7 +51,7 @@ describe("cafe transfer requests", () => {
       expect.objectContaining({
         itemId,
         itemName: "بن",
-        itemCode: expect.any(Number),
+        itemCode: await itemCodeFor(itemId),
         quantity: "3.500",
       }),
     ]);

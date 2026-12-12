@@ -9,27 +9,6 @@ import type { OrdersService } from "../../src/modules/orders/orders.service.js";
 import type { ExternalOrdersRepository } from "../../src/modules/orders/external-orders.repository.js";
 import { ordersRouter } from "../../src/modules/orders/orders.router.js";
 
-describe("orders routes", () => {
-  it("routes the external list before the numeric order detail route", async () => {
-    const controller = {
-      catalog: vi.fn((_req, res) => res.status(200).json([])),
-      list: vi.fn((_req, res) => res.status(200).json([])),
-      externalList: vi.fn((_req, res) => res.status(200).json([{ id: testId(7) }])),
-      create: vi.fn((_req, res) => res.status(201).end()),
-      get: vi.fn((_req, res) => res.status(200).json({ id: testId(1) })),
-    } as unknown as OrdersController;
-    const app = express();
-    app.use(express.json(), ordersRouter(controller));
-
-    const response = await request(app).get("/external");
-
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual([{ id: testId(7) }]);
-    expect(controller.externalList).toHaveBeenCalledOnce();
-    expect(controller.get).not.toHaveBeenCalled();
-  });
-});
-
 function appWithStubs(controller: OrdersController, role = "cashier") {
   const app = express();
   app.use((req, _res, next) => {
@@ -63,22 +42,18 @@ const validBody = {
 };
 
 describe("order route authorization", () => {
-  it("lets an admin create an order through the same route", async () => {
-    const done = (_req: unknown, res: { json: (body: unknown) => void }) =>
-      res.json({ ok: true });
-    const controller = {
-      externalList: vi.fn(done),
-      list: vi.fn(done),
-      create: vi.fn((_req, res) => res.status(201).end()),
-      get: vi.fn(done),
-    } as unknown as OrdersController;
-
-    const response = await request(appWithStubs(controller, "admin"))
-      .post("/")
-      .send(validBody);
-
-    expect(response.status).toBe(201);
-    expect(controller.create).toHaveBeenCalledOnce();
+  it.each(["admin", "cashier"])("applies %s visibility to list, detail and creation", async (role) => {
+    const order = { id: testId(5), total: "20.00", totalCost: "8.00" };
+    const service = {
+      list: async () => [order],
+      get: async () => order,
+      create: async () => order,
+    } as unknown as OrdersService;
+    const app = appWithStubs(new RealOrdersController(service, {} as ExternalOrdersRepository), role);
+    const visible = role === "admin" ? order : { id: testId(5), total: "20.00" };
+    await request(app).get("/").expect(200, [visible]);
+    await request(app).get(`/${order.id}`).expect(200, visible);
+    await request(app).post("/").send(validBody).expect(201, visible);
   });
 });
 
@@ -111,7 +86,7 @@ describe("order controller wiring", () => {
       new RealOrdersController(service, externalOrders),
     );
 
-    await request(app).get("/external?page=abc&pageSize=9999");
+    await request(app).get("/external?page=abc&pageSize=9999").expect(200, []);
     expect(externalOrders.list).toHaveBeenCalledWith({
       search: undefined,
       day: undefined,

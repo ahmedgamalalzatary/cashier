@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrderDetail, OrderSummary, RefundDetail } from "@cashier/shared";
@@ -182,37 +182,27 @@ describe("refund submission", () => {
     );
   });
 
-  it("lets a cashier and an admin record refunds from the same picker", async () => {
-    const cashier = renderWithProviders(<RefundsPage />, {
-      user: testCashier,
+  it("lets a cashier retry the same refund without a second transaction", async () => {
+    api.createRefund.mockRejectedValueOnce(new Error("انقطع الاتصال"));
+    renderWithProviders(<RefundsPage />, { user: testCashier });
+    const user = await pickFirstOrder();
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText(/كمية مرتجع قهوة/), "1");
+    await user.type(dialog.getByLabelText("سبب المرتجع"), "تالف");
+    await user.selectOptions(dialog.getByLabelText(/معالجة مخزون قهوة/), "not_returnable");
+    const submit = dialog.getByRole("button", { name: "تأكيد رد النقد" });
+    await user.click(submit);
+    expect(await dialog.findByText("انقطع الاتصال")).toBeInTheDocument();
+    await user.click(submit);
+    expect(await screen.findByRole("dialog", { name: "مرتجع 1001" })).toBeInTheDocument();
+    expect(api.createRefund).toHaveBeenCalledTimes(2);
+    const first = api.createRefund.mock.calls[0][0];
+    expect(first).toEqual({
+      clientRequestId: expect.any(String),
+      orderId: "o1",
+      reason: "تالف",
+      lines: [{ orderLineId: "l1", quantity: 1, stockAction: "not_returnable" }],
     });
-    const table = await screen.findByRole("table", {
-      name: "اختيار طلب للارتجاع",
-    });
-    expect(
-      within(within(table).getByRole("row", { name: /1001/ })).getByRole(
-        "button",
-        { name: "اختيار" },
-      ),
-    ).toBeInTheDocument();
-    cashier.unmount();
-    vi.clearAllMocks();
-    api.listOrders.mockResolvedValue([summary]);
-    api.listRefunds.mockResolvedValue([]);
-
-    renderWithProviders(<RefundsPage />, { user: testAdmin });
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("table", { name: "اختيار طلب للارتجاع" }),
-      ).toBeInTheDocument(),
-    );
-    expect(
-      within(
-        within(
-          screen.getByRole("table", { name: "اختيار طلب للارتجاع" }),
-        ).getByRole("row", { name: /1001/ }),
-      ).getByRole("button", { name: "اختيار" }),
-    ).toBeInTheDocument();
+    expect(api.createRefund.mock.calls[1][0]).toEqual(first);
   });
 });

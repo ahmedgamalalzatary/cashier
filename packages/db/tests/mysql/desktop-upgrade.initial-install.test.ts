@@ -24,8 +24,9 @@ import {
  * The fresh path runs without a backup, so an interrupted first installation
  * has to be recognised as ours rather than as somebody else's tables.
  */
-describe.skipIf(!fs.existsSync(path.join(mysqlBin, "mysqldump.exe")))(
-  "an interrupted first installation",
+const hasDumpTool = fs.existsSync(path.join(mysqlBin, "mysqldump.exe"));
+describe.skipIf(!hasDumpTool)(
+  "an interrupted first installation" + (hasDumpTool ? "" : " (skipped: bundled mysqldump.exe missing)"),
   { timeout: 120_000 },
   () => {
     const fresh = async () => {

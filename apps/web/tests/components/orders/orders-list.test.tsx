@@ -243,19 +243,19 @@ describe("orders list actions", () => {
     ).toBeNull();
   });
 
-  it("opens the refund dialog for the row that was clicked", async () => {
+  it.each(["1001", "1002"])("opens the refund dialog for order %s", async (number) => {
     const user = userEvent.setup();
     const table = await openList();
 
     await user.click(
-      within(within(table).getByRole("row", { name: /1002/ })).getByRole(
+      within(within(table).getByRole("row", { name: new RegExp(number) })).getByRole(
         "button",
         { name: "مرتجع" },
       ),
     );
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/مرتجع الطلب 1002/)).toBeInTheDocument();
+    expect(within(dialog).getByText(new RegExp(`مرتجع الطلب ${number}`))).toBeInTheDocument();
   });
 
   it("records waste from the row and shows the refreshed list", async () => {
@@ -352,25 +352,24 @@ describe("online orders tab", () => {
 
   it("asks for the next page and shows the server totals", async () => {
     const user = userEvent.setup();
+    const first = {
+      id: 1,
+      customerName: "عميل",
+      customerPhone: null,
+      subtotal: "100.00",
+      discountAmount: "0.00",
+      totalAmount: "100.00",
+      deliveryFee: "0.00",
+      createdAt: "2026-08-17T19:30:00",
+      orderStatus: "pending",
+      paymentStatus: "unpaid",
+      paymentMethod: "cash_on_delivery",
+      orderType: "delivery",
+      itemCount: 1,
+    };
     api.listExternalOrders
       .mockResolvedValueOnce({
-        data: [
-          {
-            id: 1,
-            customerName: "عميل",
-            customerPhone: null,
-            subtotal: "100.00",
-            discountAmount: "0.00",
-            totalAmount: "100.00",
-            deliveryFee: "0.00",
-            createdAt: "2026-08-17T19:30:00",
-            orderStatus: "pending",
-            paymentStatus: "unpaid",
-            paymentMethod: "cash_on_delivery",
-            orderType: "delivery",
-            itemCount: 1,
-          },
-        ],
+        data: [first],
         pagination: {
           currentPage: 1,
           pageSize: 25,
@@ -382,7 +381,7 @@ describe("online orders tab", () => {
         totals: { count: 30, sales: "120.00", discounts: "0.00", pending: 3 },
       })
       .mockResolvedValue({
-        data: [],
+        data: [{ ...first, id: 26, customerName: "عميل آخر" }],
         pagination: {
           currentPage: 2,
           pageSize: 25,
@@ -399,7 +398,11 @@ describe("online orders tab", () => {
     await user.click(
       screen.getByRole("tab", { name: "طلبات الأونلاين" }),
     );
+    const online = () => within(screen.getByRole("table", { name: "طلبات الأونلاين" }));
+    expect(online().getByText("عميل")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "التالي" }));
+    await waitFor(() => expect(online().getByText("عميل آخر")).toBeInTheDocument());
+    expect(screen.queryByText("عميل")).toBeNull();
 
     expect(api.listExternalOrders).toHaveBeenLastCalledWith({
       search: "",

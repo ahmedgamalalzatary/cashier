@@ -143,11 +143,8 @@ describe("POS checkout", () => {
     api.getCurrentShift.mockResolvedValue(null);
     api.getCafeWarehouseStock.mockResolvedValue([]);
     api.printDocument.mockImplementation(async () => {
-      const label =
-        document
-          .querySelector(".print-slip [aria-label]")
-          ?.getAttribute("aria-label") ?? "";
-      api.printed.push(label);
+      const slip = screen.getByRole("article", { name: /إيصال العميل|تذكرة التجهيز/ });
+      api.printed.push(slip.getAttribute("aria-label")!);
       // the desktop receipt print resolves once the printer has the job
       return "printed";
     });
@@ -207,6 +204,27 @@ describe("POS checkout", () => {
 
     const [first, second] = api.createOrder.mock.calls;
     expect(second![0].clientRequestId).not.toBe(first![0].clientRequestId);
+  });
+
+  it("accepts a cashier sale once while the payment is in flight", async () => {
+    api.getCurrentShift.mockResolvedValue(
+      shiftFixture({ status: "open", cashierUserId: testCashier.id }),
+    );
+    let finish!: (order: OrderDetail) => void;
+    api.createOrder.mockReturnValueOnce(new Promise<OrderDetail>((resolve) => {
+      finish = resolve;
+    }));
+    renderWithProviders(<PosPage />, { user: testCashier });
+    const user = await sellOne();
+    const submit = screen.getByRole("button", { name: "جارِ الحفظ…" });
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(api.createOrder).toHaveBeenCalledOnce();
+    expect(api.printDocument).not.toHaveBeenCalled();
+    finish(savedOrder);
+    await waitFor(() => expect(api.printed).toHaveLength(2));
+    expect(api.createOrder).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("ملاحظة للتجهيز")).toHaveValue("");
   });
 
   it("blocks checkout when the cashier's shift closed while the cart was open", async () => {

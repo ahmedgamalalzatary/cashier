@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePrintSlip } from "../../../src/components/print/use-print-slip";
 import { usePrintAction } from "../../../src/components/print/use-print-action";
@@ -68,6 +68,51 @@ describe("usePrintSlip", () => {
       await first;
     });
     expect(result.current.printing).toBeNull();
+  });
+
+  it("mounts only the active slip across staff and online panels", async () => {
+    function Panel({ name }: { name: string }) {
+      const { print, printing } = usePrintSlip<string>();
+      return <>
+        <button onClick={() => void print(name)}>{name}</button>
+        {printing && <article>{printing}</article>}
+      </>;
+    }
+    const documents: (string | null)[][] = [];
+    print.printDocument.mockImplementation(async () => {
+      documents.push(screen.getAllByRole("article").map((el) => el.textContent));
+      return documents.length === 1 ? "dialog" : "printed";
+    });
+    render(<><Panel name="staff" /><Panel name="online" /></>);
+    await act(async () => {
+      screen.getByRole("button", { name: "staff" }).click();
+      screen.getByRole("button", { name: "online" }).click();
+    });
+    const beforeClose = documents.length;
+    await act(async () => {
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    expect(beforeClose).toBe(1);
+    expect(documents).toEqual([["staff"], ["online"]]);
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("cancels queued slips when the owner leaves and releases the next screen", async () => {
+    print.printDocument.mockResolvedValueOnce("dialog").mockResolvedValue("printed");
+    const old = renderHook(() => usePrintSlip<string>());
+    let queued!: Promise<boolean>;
+    await act(async () => {
+      void old.result.current.print("first");
+      queued = old.result.current.print("obsolete");
+    });
+    old.unmount();
+    window.dispatchEvent(new Event("afterprint"));
+    expect(await queued).toBe(false);
+    const next = renderHook(() => usePrintSlip<string>());
+    await act(async () => {
+      expect(await next.result.current.print("new")).toBe(true);
+    });
+    expect(print.printDocument).toHaveBeenCalledTimes(2);
   });
 
   it("drops the slip and keeps the printer's message when printing fails", async () => {

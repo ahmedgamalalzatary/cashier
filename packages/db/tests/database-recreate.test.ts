@@ -145,7 +145,7 @@ afterEach(() => {
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-describe.skipIf(!available.length)("recreating the live database", () => {
+describe.skipIf(!available.length)(available.length ? "recreating the live database" : "database recreation skipped: no compatible shell", () => {
   it.each(available.map((shell) => [shell.name, shell.binary]))(
     "drops, recreates and grants under %s",
     (_name, shell) => {

@@ -1,10 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PurchasesPage from "../../src/app/purchases/page";
 
 const api = vi.hoisted(() => ({
   listPurchases: vi.fn(),
+  getPurchase: vi.fn(),
+  createDirectTransfer: vi.fn(),
   getMainWarehouseStock: vi.fn(),
   getCafeWarehouseStock: vi.fn(),
 }));
@@ -12,6 +14,10 @@ const api = vi.hoisted(() => ({
 vi.mock("@/services/purchases-service", async (original) => ({
   ...(await original<typeof import("@/services/purchases-service")>()),
   listPurchases: api.listPurchases,
+  getPurchase: api.getPurchase,
+}));
+vi.mock("@/services/transfers-service", () => ({
+  createDirectTransfer: api.createDirectTransfer,
 }));
 vi.mock("@/services/inventory-service", async (original) => ({
   ...(await original<typeof import("@/services/inventory-service")>()),
@@ -65,32 +71,48 @@ describe("purchases page transfer action", () => {
     ).toBeNull();
   });
 
-  it("opens the direct transfer dialog for the invoice that was clicked", async () => {
+  it("transfers the second invoice remainder and removes its action after reload", async () => {
     const user = userEvent.setup();
-    api.listPurchases.mockResolvedValue([invoice()]);
+    const second = invoice({ id: "p2", invoiceNumber: "INV-2" });
+    let saved = false;
+    api.listPurchases.mockImplementation(async () => [
+      invoice(), { ...second, hasStockToTransfer: !saved },
+    ]);
+    const item = { itemId: "i2", code: 12, name: "حليب", stockUnit: "لتر", isActive: true, quantity: "8.000" };
+    api.getCafeWarehouseStock.mockResolvedValue([item]);
+    api.getMainWarehouseStock.mockResolvedValue([item]);
+    api.getPurchase.mockResolvedValue({
+      lines: [{ itemId: item.itemId, itemCode: 12, itemName: item.name, stockUnit: "لتر",
+        stockQuantity: "5.000", transferredToCafeQuantity: "2.000" }],
+    });
+    api.createDirectTransfer.mockImplementation(async () => {
+      saved = true;
+      return { transferId: "t2" };
+    });
     render(<PurchasesPage />);
 
     const table = await screen.findByRole("table", {
       name: "فواتير الشراء",
     });
     await user.click(
-      withinRow(table, /INV-1/).getByRole("button", {
-        name: /تحويل رصيد فاتورة INV-1/,
+      withinRow(table, /INV-2/).getByRole("button", {
+        name: /تحويل رصيد فاتورة INV-2/,
       }),
     );
 
-    expect(
-      await screen.findByRole("dialog", {
-        name: "تحويل مباشر إلى الكافيه",
-      }),
-    ).toBeInTheDocument();
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(await dialog.findByRole("button", { name: "اعتماد البنود المحددة" }));
+    expect(api.getPurchase).toHaveBeenCalledWith("p2");
+    await user.click(dialog.getByRole("button", { name: "تنفيذ التحويل" }));
+    expect(api.createDirectTransfer).toHaveBeenCalledExactlyOnceWith({
+      purchaseInvoiceId: "p2", notes: null, lines: [{ itemId: "i2", quantity: 3 }],
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /تحويل رصيد فاتورة INV-2/ })).toBeNull());
+    expect(withinRow(table, /INV-1/).getByRole("button", { name: /تحويل رصيد فاتورة INV-1/ })).toBeEnabled();
   });
 });
 
 function withinRow(table: HTMLElement, name: RegExp) {
-  const row = Array.from(table.querySelectorAll("tr")).find((candidate) =>
-    name.test(candidate.textContent ?? ""),
-  );
-  if (!row) throw new Error(`row ${name} not found`);
-  return within(row);
+  return within(within(table).getByRole("row", { name }));
 }

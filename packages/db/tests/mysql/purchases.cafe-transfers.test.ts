@@ -10,7 +10,7 @@ import {
   transferLines,
   transfers,
 } from "@cashier/db";
-import { db, nextTestItemCode } from "../support/api-setup.js";
+import { itemCodeFor, db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
 import { app, createPurchaseFixture } from "../support/purchases-fixtures.js";
 
@@ -132,7 +132,7 @@ describe("purchase to-cafe transfers", () => {
     expect(detail.body.lines).toEqual([
       expect.objectContaining({
         itemId: fixture.itemId,
-        itemCode: expect.any(Number),
+        itemCode: await itemCodeFor(fixture.itemId),
         stockQuantity: "50.000",
         transferredToCafeQuantity: "20.000",
       }),

@@ -25,25 +25,6 @@ function appWithStubs(controller: RefundsController, role = "cashier") {
   return app;
 }
 
-function stubController(
-  overrides: Partial<Record<keyof RefundsController, unknown>> = {},
-) {
-  const ok = vi.fn((_req: unknown, res: { json: (body: unknown) => void }) =>
-    res.json({ ok: true }),
-  );
-  const created = vi.fn(
-    (_req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }) =>
-      res.status(201).json({ ok: true }),
-  );
-  return {
-    list: vi.fn(ok),
-    get: vi.fn(ok),
-    quantities: vi.fn(ok),
-    create: vi.fn(created),
-    ...overrides,
-  } as unknown as RefundsController;
-}
-
 const validBody = {
   clientRequestId: "8f345091-c497-4b8b-b4f3-a8ebdc47dd31",
   orderId: testId(10),
@@ -52,33 +33,22 @@ const validBody = {
 };
 
 describe("refund route authorization", () => {
-  it("lets an admin create a refund through the same route", async () => {
-    const controller = stubController();
-
-    const response = await request(appWithStubs(controller, "admin"))
-      .post("/")
-      .send(validBody);
-
-    expect(response.status).toBe(201);
-    expect(controller.create).toHaveBeenCalledOnce();
-  });
-
-  it("lets cashiers reach list, detail, quantities, and create", async () => {
-    const controller = stubController();
-    const app = appWithStubs(controller);
-
-    const responses = await Promise.all([
-      request(app).get("/"),
-      request(app).get("/00000000-0000-7000-8000-000000000037"),
-      request(app).get("/order/00000000-0000-7000-8000-00000000000a/quantities"),
-      request(app).post("/").send(validBody),
+  it.each(["admin", "cashier"])("returns the correct financial fields to %s", async (role) => {
+    const refund = { id: testId(55), amount: "15.00", totalCostReturned: "4.00" };
+    const service = {
+      list: async () => [refund],
+      get: async () => refund,
+      quantities: async () => [{ orderLineId: testId(1), refundedQuantity: "2.000" }],
+      create: async () => refund,
+    } as unknown as RefundsService;
+    const app = appWithStubs(new RealRefundsController(service), role);
+    const visible = role === "admin" ? refund : { id: testId(55), amount: "15.00" };
+    await request(app).get("/").expect(200, [visible]);
+    await request(app).get(`/${refund.id}`).expect(200, visible);
+    await request(app).post("/").send(validBody).expect(201, visible);
+    await request(app).get(`/order/${validBody.orderId}/quantities`).expect(200, [
+      { orderLineId: testId(1), refundedQuantity: "2.000" },
     ]);
-
-    expect(responses.every(({ status }) => status !== 403)).toBe(true);
-    expect(controller.list).toHaveBeenCalledTimes(1);
-    expect(controller.get).toHaveBeenCalledTimes(1);
-    expect(controller.quantities).toHaveBeenCalledTimes(1);
-    expect(controller.create).toHaveBeenCalledTimes(1);
   });
 });
 

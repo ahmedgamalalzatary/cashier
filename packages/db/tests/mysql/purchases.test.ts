@@ -9,7 +9,7 @@ import {
   stockMovements,
   supplierPayments,
 } from "@cashier/db";
-import { db } from "../support/api-setup.js";
+import { itemCodeFor, db } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
 import { app, createPurchaseFixture } from "../support/purchases-fixtures.js";
 
@@ -120,7 +120,7 @@ describe("purchase invoices", () => {
       expect.objectContaining({
         itemId: fixture.itemId,
         itemName: "بن",
-        itemCode: expect.any(Number),
+        itemCode: await itemCodeFor(fixture.itemId),
         quantity: "10.000",
         unitMode: "stock",
         unitName: "كجم",

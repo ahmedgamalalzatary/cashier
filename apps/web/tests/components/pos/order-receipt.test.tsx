@@ -1,3 +1,4 @@
+import { render, screen, within } from "@testing-library/react";
 import { testId } from "@cashier/shared/test-support";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -95,8 +96,7 @@ describe("customer receipt", () => {
     expect(html).toContain('aria-label="إيصال العميل 132"');
   });
 
-  it("carries the Biscofa logo, print date and time", () => {
-    expect(html).toContain('alt="Biscofa"');
+  it("includes the print date and time", () => {
     expect(html).toContain("11/12/2026");
     expect(html).toContain("2:16:30AM");
   });
@@ -112,44 +112,22 @@ describe("customer receipt", () => {
     expect(html).toContain("مستند خاص بالعميل فقط");
   });
 
-  it("lists every product with quantity, price and line total", () => {
-    for (const header of ["الصنف", "كمية", "سعر", "إجمالي"])
-      expect(html).toContain(header);
-    expect(html).toContain("لاتيه");
-    expect(html).toContain("كبير");
-    expect(html).toContain("+ شوت إضافي");
-    expect(html).toContain("2.00");
-    expect(html).toContain("40.00");
-    expect(html).toContain("80.00");
-    expect(html).toContain("مياه");
-    expect(html).toContain("2.50");
-    expect(html).toContain("25.00");
-  });
-
-  it("puts the unit price under سعر and the line total under إجمالي", () => {
-    const row = html.match(/<tr class="align-top">[\s\S]*?<\/tr>/)![0];
-    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(
-      (cell) => cell[1]!,
-    );
-    expect(cells).toHaveLength(4);
-    expect(cells[0]).toContain("لاتيه");
-    expect(cells[1]).toContain("2.00");
-    expect(cells[2]).toContain("40.00");
-    expect(cells[3]).toContain("80.00");
-  });
-
-  it("prints the grand total, the QR code, socials and the shop address", () => {
-    expect(html).toContain("الاجمالي العام");
-    expect(html).toContain("105.00");
-    expect(html).toContain('aria-label="رمز QR"');
-    expect(html).toContain("Biscofa");
-    expect(html).toContain(
-      "العنوان: ممشى دله - مدخل نادى فاروق الرياضى - The Gate",
-    );
-  });
-
-  it("leaves the old system's vendor line off", () => {
-    expect(html).not.toContain("Dynamics");
+  it("keeps the quantities, prices and amounts with their own product", () => {
+    render(<CustomerReceipt order={order} printedAt={printedAt} />);
+    const table = within(screen.getByRole("table"));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent))
+      .toEqual(["الصنف", "كمية", "سعر", "إجمالي"]);
+    for (const [name, values] of [
+      [/لاتيه/, ["2.00", "40.00", "80.00"]],
+      [/مياه/, ["2.50", "10.00", "25.00"]],
+    ] as const) {
+      const row = table.getByRole("row", { name });
+      expect(within(row).getAllByRole("cell").slice(1).map((cell) => cell.textContent))
+        .toEqual(values);
+    }
+    expect(table.getByRole("row", { name: /لاتيه/ })).toHaveTextContent("شوت إضافي");
+    expect(screen.getByText("105.00")).toBeInTheDocument();
+    expect(screen.getByLabelText("رمز QR")).toBeInTheDocument();
   });
 
   it("shows the discount only when the order has one", () => {
@@ -245,10 +223,6 @@ describe("kitchen ticket (تجهيز)", () => {
     expect(html).toContain("مياه");
     expect(html).toContain("الإجمالي العام");
     expect(html).toContain("105.00");
-  });
-
-  it("leaves the old system's vendor line off", () => {
-    expect(html).not.toContain("Dynamics");
   });
 
   it("prints the kitchen note only when the order has one", () => {

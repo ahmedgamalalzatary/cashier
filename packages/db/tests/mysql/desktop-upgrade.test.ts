@@ -22,8 +22,9 @@ import {
   working,
 } from "../support/desktop-upgrade-fixtures.js";
 
-describe.skipIf(!fs.existsSync(path.join(mysqlBin, "mysqldump.exe")))(
-  "desktop database upgrade (bundled MySQL tools)",
+const hasDumpTool = fs.existsSync(path.join(mysqlBin, "mysqldump.exe"));
+describe.skipIf(!hasDumpTool)(
+  "desktop database upgrade (bundled MySQL tools)" + (hasDumpTool ? "" : " (skipped: bundled mysqldump.exe missing)"),
   { timeout: 120_000 },
   () => {
     it("creates a new database without a backup", async () => {

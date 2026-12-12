@@ -1,7 +1,11 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderWithProviders } from "@cashier/web-core/test-support";
+import {
+  renderWithProviders,
+  testAdmin,
+  testCashier,
+} from "@cashier/web-core/test-support";
 import type { OrderDetail } from "@cashier/shared";
 import OrderDetailPage from "../../../src/app/orders/detail/page";
 
@@ -91,6 +95,59 @@ describe("refund on the order page", () => {
     vi.clearAllMocks();
     services.getOrder.mockResolvedValue(order);
     services.getRefundedQuantities.mockResolvedValue([]);
+  });
+
+  it("hides cost, profit and stock costing from a cashier", async () => {
+    renderWithProviders(<OrderDetailPage />, { user: testCashier });
+
+    expect(
+      await screen.findByRole("heading", { name: "الطلب" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /قهوة.*١٠٠٫٠٠/ })).toBeInTheDocument();
+    expect(screen.queryByText(/٦٠٫٠٠|٤٠٫٠٠/)).toBeNull();
+    expect(screen.queryByText("التكلفة")).toBeNull();
+    expect(screen.queryByText("الربح")).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "ما خرج من المخزون" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("columnheader", { name: "التكلفة" }),
+    ).toBeNull();
+  });
+
+  it("shows cost, profit and stock costing to an admin", async () => {
+    renderWithProviders(<OrderDetailPage />, { user: testAdmin });
+
+    expect(
+      await screen.findByRole("heading", { name: "الطلب" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "التكلفة" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("الربح")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: /٦٠٫٠٠/ })).toBeInTheDocument();
+    expect(screen.getByText(/٤٠٫٠٠/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "ما خرج من المخزون" }),
+    ).toBeInTheDocument();
+  });
+
+  it("links both refunds and reports the quantity returned on the original line", async () => {
+    services.getOrder.mockResolvedValue({
+      ...order,
+      refundedAmount: "50.00",
+      refundStatus: "partial",
+      lines: [{ ...order.lines[0], quantity: "4", unitPrice: "25.00", refundedQuantity: "2" }],
+      refunds: [
+        { id: "r1", amount: "25.00", createdAt: "2026-10-16T12:00:00" },
+        { id: "r2", amount: "25.00", createdAt: "2026-10-17T12:00:00" },
+      ],
+    });
+    renderWithProviders(<OrderDetailPage />, { user: testCashier });
+    expect(await screen.findByRole("cell", { name: "٢ من ٤" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /^مرتجع / }).map(
+      (link) => link.getAttribute("href"),
+    ).sort()).toEqual(["/refunds?refund=r1", "/refunds?refund=r2"]);
   });
 
   it("offers the refund action while the order has something left to refund", async () => {

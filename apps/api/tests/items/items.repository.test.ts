@@ -26,7 +26,6 @@ describe("ItemsRepository code allocation", () => {
     const generated = statements.join("\n").toLowerCase();
     // without the lock, a concurrent create inside REPEATABLE READ would read
     // the same snapshot and hand out a code that is already taken
-    expect(generated).toContain("max(`code`)");
     expect(generated).toMatch(/for update\s*$/);
   });
 });

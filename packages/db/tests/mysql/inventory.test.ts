@@ -179,20 +179,20 @@ describe("MySQL FIFO inventory", () => {
       allowNegative: true,
     });
 
-    let deficitReads = 0;
-    const delayFirstDeficitRead = (repo: InventoryRepositoryPort) =>
+    // Both transactions must request the item lock before the first holder
+    // can proceed. Waiting for both to acquire it would deadlock.
+    let attempts = 0;
+    let bothStarted!: () => void;
+    const ready = new Promise<void>((resolve) => { bothStarted = resolve; });
+    const synchronize = (repo: InventoryRepositoryPort) =>
       new Proxy(repo, {
         get(target, property, receiver) {
-          if (property === "outstandingDeficits") {
-            return async (
-              ...args: Parameters<typeof target.outstandingDeficits>
-            ) => {
-              const rows = await target.outstandingDeficits(...args);
-              deficitReads += 1;
-              if (deficitReads === 1) {
-                await new Promise((resolve) => setTimeout(resolve, 100));
-              }
-              return rows;
+          if (property === "findItemForUpdate") {
+            return async (...args: Parameters<typeof target.findItemForUpdate>) => {
+              const locked = target.findItemForUpdate(...args);
+              if (++attempts === 2) bothStarted();
+              await ready;
+              return locked;
             };
           }
           const value = Reflect.get(target, property, receiver);
@@ -205,7 +205,7 @@ describe("MySQL FIFO inventory", () => {
         get(target, property, receiver) {
           if (property === "transaction") {
             return <T>(run: (repo: InventoryRepositoryPort) => Promise<T>) =>
-              target.transaction((repo) => run(delayFirstDeficitRead(repo)));
+              target.transaction((repo) => run(synchronize(repo)));
           }
           const value = Reflect.get(target, property, receiver);
           return typeof value === "function" ? value.bind(target) : value;
@@ -230,6 +230,7 @@ describe("MySQL FIFO inventory", () => {
       }),
     ]);
 
+    expect(attempts).toBe(2);
     expect(
       receipts.flatMap((receipt) => receipt.deficitAllocations),
     ).toHaveLength(1);

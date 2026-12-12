@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { items } from "@cashier/db";
 import { db } from "./database.js";
 
 export { db };
@@ -18,3 +20,10 @@ export const appOptions = {
 // the cleanup that runs before every test.
 let itemCodeCounter = 0;
 export const nextTestItemCode = () => (itemCodeCounter += 1);
+
+// Look up the seeded item directly, independently of document joins.
+export async function itemCodeFor(id: string) {
+  const [row] = await db.select({ code: items.code }).from(items).where(eq(items.id, id));
+  if (!row) throw new Error("Missing fixture item " + id);
+  return row.code;
+}

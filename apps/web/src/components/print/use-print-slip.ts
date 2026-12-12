@@ -4,79 +4,56 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { printDocument, printErrorMessage } from "./print-document";
 
-/**
- * Mounts a slip for printing and keeps it on the page until the print
- * lifecycle ends. A receipt the printer already took is removed at once, so
- * the next one can follow. A print window can still be reading the document
- * after its call returns, so that slip is removed on `afterprint`, and the
- * next slip waits for that too: two slips must never share one print window.
- */
+// Every portal in this window shares the same document and afterprint event.
+let tail: Promise<boolean> | null = null;
+
+function enqueue(run: () => Promise<boolean>) {
+  const job = tail ? tail.then(run, run) : run();
+  tail = job;
+  const release = () => {
+    if (tail === job) tail = null;
+  };
+  void job.then(release, release);
+  return job;
+}
+
 export function usePrintSlip<T>() {
   const [printing, setPrinting] = useState<T | null>(null);
   const [printError, setPrintError] = useState("");
-  // Prints run one at a time, each waiting for the previous slip's lifecycle.
-  const tail = useRef<Promise<unknown>>(Promise.resolve());
-  const pending = useRef(0);
-  // True when the print window that was open has already fired `afterprint`.
-  const ended = useRef(true);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    const clear = () => {
-      ended.current = true;
-      setPrinting(null);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
     };
-    window.addEventListener("afterprint", clear);
-    return () => window.removeEventListener("afterprint", clear);
   }, []);
 
-  const windowClosed = useCallback(() => {
-    if (ended.current) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const onEnd = () => {
-        window.removeEventListener("afterprint", onEnd);
-        resolve();
-      };
-      window.addEventListener("afterprint", onEnd);
-    });
-  }, []);
-
-  /** Resolves false when the printer refused; the message is in printError. */
   const print = useCallback(
-    (value: T) => {
-      const run = async (): Promise<boolean> => {
+    (value: T) =>
+      enqueue(async () => {
+        if (!mounted.current) return false;
         setPrintError("");
-        ended.current = false;
-        // The slip must be on the page before it is measured and printed.
+        // Mount before measurement. Listen before window.print(), which can
+        // fire afterprint synchronously or after the call returns.
         flushSync(() => setPrinting(value));
+        let onEnd!: () => void;
+        const closed = new Promise<void>((resolve) => {
+          onEnd = resolve;
+        });
+        window.addEventListener("afterprint", onEnd, { once: true });
         try {
-          const outcome = await printDocument();
-          if (outcome === "printed") setPrinting(null);
-          // A print window may still be reading the page; do not put another
-          // slip in front of it, and do not report success before it closes.
-          else await windowClosed();
-          return true;
+          if ((await printDocument()) === "dialog") await closed;
+          return mounted.current;
         } catch (cause) {
-          setPrinting(null);
-          setPrintError(printErrorMessage(cause));
+          if (mounted.current) setPrintError(printErrorMessage(cause));
           return false;
+        } finally {
+          window.removeEventListener("afterprint", onEnd);
+          if (mounted.current) setPrinting(null);
         }
-      };
-      const result =
-        pending.current === 0
-          ? run()
-          : tail.current.then(run, run);
-      pending.current += 1;
-      tail.current = result.then(
-        () => {
-          pending.current -= 1;
-        },
-        () => {
-          pending.current -= 1;
-        },
-      );
-      return result;
-    },
-    [windowClosed],
+      }),
+    [],
   );
 
   return { printing, print, printError };

@@ -9,7 +9,7 @@ import {
   stockBatches,
   stockMovements,
 } from "@cashier/db";
-import { appOptions, db, nextTestItemCode } from "../support/api-setup.js";
+import { itemCodeFor, appOptions, db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
 
 const app = () => createApp(db, appOptions);
@@ -331,7 +331,7 @@ describe("prepared recipes and preparations", () => {
     expect(detail.body.ingredients).toEqual([
       expect.objectContaining({
         itemId: milkId,
-        itemCode: expect.any(Number),
+        itemCode: await itemCodeFor(milkId),
         costSource: "mixed",
         currentCost: "34.00",
         availableQuantity: "1.000",

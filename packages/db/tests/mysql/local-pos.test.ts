@@ -1,6 +1,14 @@
 import { beforeEach, it, testId, testBranchValues } from "../support/ids.js";
 import { randomUUID } from "node:crypto";
-import { describe, expect } from "vitest";
+import { once } from "node:events";
+import { describe, expect, vi } from "vitest";
+import { createOrder, getOrder, listOrders } from "../../../../apps/web/src/services/orders-service";
+import { createRefund, getRefund } from "../../../../apps/web/src/services/refunds-service";
+import { getCurrentShift, closeShift } from "../../../../apps/web/src/services/shifts-service";
+import { createExpense, createExpenseCategory } from "../../../../apps/web/src/services/expenses-service";
+import { createPurchase, getPurchase } from "../../../../apps/web/src/services/purchases-service";
+import { createDirectTransfer, getTransfer } from "../../../../apps/web/src/services/transfers-service";
+import { createPurchaseFixture } from "../support/purchases-fixtures.js";
 import request from "supertest";
 import { eq } from "drizzle-orm";
 import { createApp } from "../../../../apps/api/src/app.js";
@@ -83,6 +91,94 @@ const body = (itemId: string, quantity = 2) => ({
   lines: [{ type: "item", itemId, quantity }],
   discount: { type: "fixed", value: 5 },
   cashReceived: 100,
+});
+
+// Keep the real web serializers, HTTP methods, routes, middleware and DB.
+// Only the origin and browser credentials come from this test harness.
+async function withWebClient(run: (signIn: (actor: typeof cashier) => void) => Promise<void>) {
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing HTTP listener");
+  let actor = cashier;
+  const send = globalThis.fetch;
+  const transport = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    for (const [key, value] of Object.entries(actor)) headers.set(key, value);
+    return send(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, {
+      ...init, headers,
+    });
+  });
+  try {
+    await run((credentials) => { actor = credentials; });
+  } finally {
+    transport.mockRestore();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+describe("web services against the running cashier API", () => {
+  it("reconciles a cashier's sale, partial refund and expense at close", async () => {
+    const item = await fixture();
+    await withWebClient(async (signIn) => {
+      signIn(admin);
+      const category = await createExpenseCategory("Delivery");
+      signIn(cashier);
+      const shift = await getCurrentShift();
+      const sale = await createOrder({
+        clientRequestId: randomUUID(),
+        lines: [{ type: "item", itemId: item.id, quantity: 2 }],
+        discount: { type: "fixed", value: 5 },
+        cashReceived: 100,
+      });
+      expect(sale.total).toBe("65.00");
+      expect(sale).not.toHaveProperty("totalCost");
+      expect((await listOrders())[0]).not.toHaveProperty("totalCost");
+      const refund = await createRefund({
+        clientRequestId: randomUUID(), orderId: sale.id, reason: "Returned one",
+        lines: [{ orderLineId: sale.lines[0].id, quantity: 1, stockAction: "return_to_stock" }],
+      });
+      expect(refund.amount).toBe("32.50");
+      expect((await getRefund(refund.id)).lines[0]).not.toHaveProperty("returnedCost");
+      const detail = await getOrder(sale.id);
+      expect(detail.refundedAmount).toBe("32.50");
+      expect(detail.lines[0]).not.toHaveProperty("totalCost");
+      expect(detail.lines[0].allocations[0]).not.toHaveProperty("unitCost");
+      await createExpense({ clientRequestId: randomUUID(), categoryId: category.id, amount: 5, note: null });
+      expect(await closeShift(shift!.id, 27.5)).toMatchObject({
+        status: "closed", expectedCash: "27.50", actualCash: "27.50",
+      });
+      signIn(admin);
+      expect((await getOrder(sale.id)).totalCost).toBe("8.00");
+      expect((await getRefund(refund.id)).totalCostReturned).toBe("3.00");
+    });
+  });
+
+  it("links the transfer to the purchased stock and hides its costs from the cashier", async () => {
+    const { supplierId, itemId } = await createPurchaseFixture();
+    await withWebClient(async (signIn) => {
+      signIn(admin);
+      const invoice = await createPurchase({
+        clientRequestId: randomUUID(), supplierId, invoiceNumber: null,
+        purchasedAt: "2026-07-19", paidAmount: 0, notes: null,
+        lines: [{ itemId, quantity: 3, unitMode: "stock", unitPrice: 10, toCafeQuantity: 0 }],
+      });
+      const transfer = await createDirectTransfer({
+        purchaseInvoiceId: invoice.id, notes: null, lines: [{ itemId, quantity: 2 }],
+      });
+      expect((await getPurchase(invoice.id)).lines[0]).toMatchObject({
+        itemId, transferredToCafeQuantity: "2.000",
+      });
+      expect((await getTransfer(transfer.transferId)).totalCost).toBe("20.00");
+      signIn(cashier);
+      const detail = await getTransfer(transfer.transferId);
+      expect(detail.lines[0]).toMatchObject({ itemId, quantity: "2.000" });
+      expect(detail.lines[0]).not.toHaveProperty("unitCost");
+      expect(detail.lines[0]).not.toHaveProperty("lineCost");
+      expect(detail).not.toHaveProperty("totalCost");
+    });
+  });
 });
 
 describe("local resale POS", () => {

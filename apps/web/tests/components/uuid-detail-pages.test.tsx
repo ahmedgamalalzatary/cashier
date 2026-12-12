@@ -4,7 +4,9 @@ import type { ComponentType } from "react";
 import {
   renderWithProviders,
   testAdmin,
+  testCashier,
 } from "@cashier/web-core/test-support";
+import type { TransferDetail } from "@cashier/shared";
 import OrderPage from "../../src/app/orders/detail/page";
 import PurchasePage from "../../src/app/purchases/detail/page";
 import SupplierPage from "../../src/app/suppliers/statement/page";
@@ -83,6 +85,65 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.clearAllMocks());
+
+describe("transfer detail costs", () => {
+  const transfer: TransferDetail = {
+    id: "019a1234-5678-7000-8000-000000000401",
+    requestId: null,
+    createdBy: "u1",
+    approvedBy: "u2",
+    createdByName: "أحمد",
+    approvedByName: "مدير",
+    requestCreatedAt: null,
+    requestReviewedAt: null,
+    createdAt: "2026-10-15T14:00:00",
+    notes: "ملاحظة",
+    isNegativeStock: false,
+    totalCost: "120.00",
+    lines: [
+      {
+        id: "019a1234-5678-7000-8000-000000000402",
+        itemId: "i1",
+        itemCode: 1,
+        itemName: "حليب",
+        quantity: "3.000",
+        stockUnit: "لتر",
+        unitCost: "40.00",
+        lineCost: "120.00",
+        sourceBatchId: "019a1234-5678-7000-8000-000000000403",
+        cafeBatchId: "019a1234-5678-7000-8000-000000000404",
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    nav.id = transfer.id;
+    vi.mocked(getTransfer).mockResolvedValue(transfer);
+  });
+
+  it("hides unit cost, line cost and the FIFO total from a cashier", async () => {
+    renderWithProviders(<TransferPage />, { user: testCashier });
+
+    expect(await screen.findByRole("row", { name: /حليب.*000403/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("columnheader", { name: "تكلفة الوحدة" }),
+    ).toBeNull();
+    expect(screen.queryByText(/إجمالي تكلفة التحويل/)).toBeNull();
+    expect(screen.queryByText(/٤٠٫٠٠|١٢٠٫٠٠/)).toBeNull();
+  });
+
+  it("shows unit cost, line cost and the FIFO total to an admin", async () => {
+    renderWithProviders(<TransferPage />, { user: testAdmin });
+
+    expect(await screen.findByRole("row", { name: /حليب.*000403/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "تكلفة الوحدة" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/إجمالي تكلفة التحويل/)).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: /٤٠٫٠٠/ })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: /١٢٠٫٠٠/ })).toBeInTheDocument();
+  });
+});
 
 describe.each(cases)("$name detail UUID navigation", ({ Page, request }) => {
   it("passes the query UUID unchanged to the service", async () => {

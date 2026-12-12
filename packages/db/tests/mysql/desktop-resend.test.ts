@@ -14,7 +14,7 @@ import {
   type Db,
 } from "@cashier/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { requeueEverything } from "../../../../apps/api/src/desktop/resend.js";
+import { captureEverything, requeueEverything } from "../../../../apps/api/src/desktop/resend.js";
 import { createBackupClient } from "../../../../apps/api/src/desktop/backup-client.js";
 import { pendingCount } from "../../../../apps/api/src/desktop/upload.js";
 import { openScratchDatabase } from "../support/scratch-database.js";
@@ -81,30 +81,18 @@ const outbox = () => db.select().from(syncOutbox).orderBy(syncOutbox.seq);
 
 describe("full resend", () => {
   it("does not enqueue an old snapshot after a concurrent delete", async () => {
-    const {id}=await addEmployee("Concurrent delete");
+    const { id } = await addEmployee("Concurrent delete");
     await clearQueue();
-    const writer=await db.$client.getConnection();
-    await writer.beginTransaction();
-    await writer.query("DELETE FROM employees WHERE id=?",[id]);
-    let commit:Promise<void>|undefined;
-    const release=()=>commit??=writer.commit();
-    const timer=setTimeout(()=>void release(),100);
-    const raced={
-      $client:{query:async(...args:Parameters<typeof db.$client.query>)=>{
-        const result=await db.$client.query(...args);
-        if(String(args[0]).startsWith("SELECT ") && String(args[0]).includes("FROM `employees`")) {
-          await release();
-          clearTimeout(timer);
-        }
-        return result;
-      }},
-      transaction:db.transaction.bind(db),
-    } as unknown as Db;
-    try {
-      await requeueEverything(raced);
-      await release();
-      expect((await outbox()).filter(row=>row.pk.id===id).map(row=>row.op)).toEqual(["delete"]);
-    } finally { clearTimeout(timer); await release(); writer.release(); }
+    await db.transaction(async (tx) => {
+      // Pin an old snapshot. A plain read would now resurrect the deleted row.
+      const read = () => tx.select({ id: employees.id }).from(employees).where(eq(employees.id, id));
+      expect(await read()).toEqual([{ id }]);
+      await db.delete(employees).where(eq(employees.id, id));
+      expect(await read()).toEqual([{ id }]);
+      await captureEverything(tx);
+    }, { isolationLevel: "repeatable read" });
+    expect((await outbox()).filter((row) => row.pk.id === id).map((row) => row.op))
+      .toEqual(["delete"]);
   });
   it("queues every current business row", async () => {
     await addEmployee("أحمد");

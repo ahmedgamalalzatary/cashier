@@ -112,12 +112,15 @@ describe("uploader", () => {
       release = resolve;
     });
     let sends = 0;
+    let signalSending!: () => void;
+    const sending = new Promise<void>((resolve) => { signalSending = resolve; });
 
     const send = async (batch: { rows: Array<{ seq: number }> }) => {
       sends += 1;
       // The first caller acknowledges nothing, so it finishes immediately while
       // leaving the queue full for the callers waiting behind it.
       if (sends === 1) return { acknowledgedSeqs: [] };
+      signalSending();
       running += 1;
       if (running > 1) overlapped = true;
       await gate;
@@ -132,10 +135,7 @@ describe("uploader", () => {
 
     // The lock belongs to the callers queued behind, not to the finished one.
     const late = uploadPending(db, { ...options(), send });
-    // Let them actually reach their send before opening the gate, otherwise
-    // nothing is ever in flight at the same time and the check proves nothing.
-    for (let tick = 0; tick < 50 && sends < 2; tick += 1)
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    await sending;
     release();
     await Promise.all([second, third, late]);
 
@@ -300,22 +300,24 @@ describe("uploader", () => {
 
   it("runs one upload at a time and never overlaps", async () => {
     await addOutboxRow();
-    let running = 0;
-    let overlapped = false;
+    let started!: () => void;
+    let finish!: () => void;
+    const sending = new Promise<void>((resolve) => { started = resolve; });
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let calls = 0;
     const send = async (body: { rows: Array<{ seq: number }> }) => {
-      running += 1;
-      if (running > 1) overlapped = true;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      running -= 1;
+      calls++;
+      started();
+      await gate;
       return { acknowledgedSeqs: body.rows.map((row) => row.seq) };
     };
-
-    await Promise.all([
-      uploadPending(db, options(send)),
-      uploadPending(db, options(send)),
-    ]);
-
-    expect(overlapped).toBe(false);
+    const first = uploadPending(db, options(send));
+    await sending;
+    const second = uploadPending(db, options(send));
+    finish();
+    await Promise.all([first, second]);
+    expect(calls).toBe(1);
+    expect(await outboxSeqs()).toEqual([]);
   });
 
   it("stops the loop when it is aborted", async () => {
