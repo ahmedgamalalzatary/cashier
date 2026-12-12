@@ -1,144 +1,119 @@
-import type { Employee } from "@cashier/shared";
-import type { ReactElement, ReactNode } from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Employee } from "@cashier/shared";
+import { CashierPasswordModal } from "../../../src/components/employees/cashier-password-modal";
+import { CashierAccessModal } from "../../../src/components/employees/cashier-access-modal";
+import {
+  grantCashierAccess,
+  resetCashierPassword,
+} from "../../../src/services/employees-service";
 
-const isElement = (node: unknown): node is ReactElement =>
-  typeof node === "object" && node !== null && "props" in node;
-
-const hooks = vi.hoisted(() => ({ state: [] as unknown[], cursor: 0 }));
-const calls = vi.hoisted(() => ({
+vi.mock("@/services/employees-service", () => ({
   resetCashierPassword: vi.fn(),
   grantCashierAccess: vi.fn(),
 }));
-
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useState: (initial: unknown) => {
-    const index = hooks.cursor++;
-    if (index >= hooks.state.length) hooks.state[index] = initial;
-    return [
-      hooks.state[index],
-      (value: unknown) => {
-        hooks.state[index] =
-          typeof value === "function" ? value(hooks.state[index]) : value;
-      },
-    ];
-  },
-}));
-vi.mock("@/services/employees-service", () => ({
-  resetCashierPassword: calls.resetCashierPassword,
-  grantCashierAccess: calls.grantCashierAccess,
-}));
-
-import { CashierPasswordModal } from "../../../src/components/employees/cashier-password-modal";
-import { CashierAccessModal } from "../../../src/components/employees/cashier-access-modal";
-import { Field } from "@cashier/web-core/components/ui/field";
 
 const employee = {
   id: "019a1234-5678-7000-8000-000000000001",
   name: "أحمد",
 } as Employee;
 
-function nodes(node: ReactNode, found: ReactElement[] = []) {
-  if (Array.isArray(node)) {
-    for (const child of node) nodes(child, found);
-    return found;
-  }
-  if (!isElement(node)) return found;
-  found.push(node);
-  nodes((node.props as { children?: ReactNode }).children, found);
-  return found;
-}
-function text(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join(" ");
-  if (isElement(node))
-    return text((node.props as { children?: ReactNode }).children);
-  return "";
-}
-const ofType = (node: ReactNode, type: unknown) =>
-  nodes(node).filter((child) => child.type === type);
-
-type FieldProps = { onChange: (event: unknown) => void };
-type FormProps = { onSubmit: (event: unknown) => void };
-
-/** The password is bcrypt's limit in bytes, not characters. */
+/** bcrypt's limit is 72 bytes; each of these letters is two bytes in UTF-8. */
 const overLong = "ا".repeat(37);
 
-/** Types into the nth field, re-rendering so the next handler sees the value. */
-function fill(view: () => ReactElement, index: number, value: string) {
-  const field = ofType(view(), Field)[index];
-  (field.props as FieldProps).onChange({ target: { value } });
-}
-
-function submit(view: () => ReactElement) {
-  const [form] = ofType(view(), "form");
-  return (form!.props as FormProps).onSubmit({ preventDefault: () => {} });
-}
-
-beforeEach(() => {
-  hooks.state = [];
-  hooks.cursor = 0;
-  calls.resetCashierPassword.mockReset().mockResolvedValue(undefined);
-  calls.grantCashierAccess.mockReset().mockResolvedValue(undefined);
-});
-
 describe("setting a cashier password", () => {
-  // Each render starts from the first hook, the way the real component mounts.
-  const passwordModal = () => {
-    hooks.cursor = 0;
-    return CashierPasswordModal({
-      employee,
-      onClose: vi.fn(),
-      onSaved: vi.fn(),
-    }) as ReactElement;
-  };
-  const accessModal = () => {
-    hooks.cursor = 0;
-    return CashierAccessModal({
-      employee,
-      onClose: vi.fn(),
-      onSaved: vi.fn(),
-    }) as ReactElement;
-  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(resetCashierPassword).mockResolvedValue(undefined);
+    vi.mocked(grantCashierAccess).mockResolvedValue(undefined);
+  });
 
   it("still sets a password inside the limit", async () => {
-    fill(passwordModal, 0, "secret123");
+    const user = userEvent.setup();
+    render(
+      <CashierPasswordModal
+        employee={employee}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
 
-    await submit(passwordModal);
+    await user.type(
+      screen.getByLabelText("كلمة المرور الجديدة"),
+      "secret123",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "تعيين كلمة المرور" }),
+    );
 
-    expect(calls.resetCashierPassword).toHaveBeenCalledWith(
+    expect(resetCashierPassword).toHaveBeenCalledWith(
       employee.id,
       "secret123",
     );
   });
 
   it("refuses a password past bcrypt's 72 bytes before calling the server", async () => {
-    fill(passwordModal, 0, overLong);
+    const user = userEvent.setup();
+    render(
+      <CashierPasswordModal
+        employee={employee}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
 
-    await submit(passwordModal);
+    await user.type(
+      screen.getByLabelText("كلمة المرور الجديدة"),
+      overLong,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "تعيين كلمة المرور" }),
+    );
 
-    expect(calls.resetCashierPassword).not.toHaveBeenCalled();
-    expect(text(passwordModal())).toMatch(/72/);
+    expect(resetCashierPassword).not.toHaveBeenCalled();
+    expect(screen.getByText(/72/)).toBeInTheDocument();
   });
 
   it("refuses the same over-long password when granting cashier access", async () => {
-    fill(accessModal, 0, "cashier-1");
-    fill(accessModal, 1, overLong);
+    const user = userEvent.setup();
+    render(
+      <CashierAccessModal
+        employee={employee}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
 
-    await submit(accessModal);
+    await user.type(
+      screen.getByLabelText("اسم المستخدم"),
+      "cashier-1",
+    );
+    await user.type(screen.getByLabelText("كلمة المرور"), overLong);
+    await user.click(screen.getByRole("button", { name: "منح الصلاحية" }));
 
-    expect(calls.grantCashierAccess).not.toHaveBeenCalled();
-    expect(text(accessModal())).toMatch(/72/);
+    expect(grantCashierAccess).not.toHaveBeenCalled();
+    expect(screen.getByText(/72/)).toBeInTheDocument();
   });
 
   it("still grants access with a password inside the limit", async () => {
-    fill(accessModal, 0, "cashier-1");
-    fill(accessModal, 1, "secret123");
+    const user = userEvent.setup();
+    render(
+      <CashierAccessModal
+        employee={employee}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
 
-    await submit(accessModal);
+    await user.type(
+      screen.getByLabelText("اسم المستخدم"),
+      "cashier-1",
+    );
+    await user.type(screen.getByLabelText("كلمة المرور"), "secret123");
+    await user.click(screen.getByRole("button", { name: "منح الصلاحية" }));
 
-    expect(calls.grantCashierAccess).toHaveBeenCalledWith(employee.id, {
+    expect(grantCashierAccess).toHaveBeenCalledWith(employee.id, {
       username: "cashier-1",
       password: "secret123",
     });

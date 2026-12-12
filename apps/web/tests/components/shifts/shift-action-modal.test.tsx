@@ -1,65 +1,32 @@
-import type { ReactElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { useStateMock } = vi.hoisted(() => ({
-  useStateMock: vi.fn(),
-}));
-
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react")>();
-  return { ...actual, useState: useStateMock };
-});
-vi.mock("@cashier/web-core/components/ui/button", () => ({ Button: () => null }));
-vi.mock("@cashier/web-core/components/ui/field", () => ({
-  Field: () => null,
-  TextAreaField: () => null,
-}));
-vi.mock("@cashier/web-core/components/ui/modal", () => ({ Modal: () => null }));
-
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { ShiftActionModal } from "../../../src/components/shifts/shift-action-modal";
 
 describe("shift action modal", () => {
-  beforeEach(() => {
-    useStateMock.mockReset();
-  });
-
   it("does not submit a whitespace-only required audit note", async () => {
-    const stateValues = ["", "", "   ", false, ""];
-    useStateMock.mockImplementation(() => [stateValues.shift(), vi.fn()]);
+    const user = userEvent.setup();
     const onSubmit = vi.fn();
+    render(
+      <ShiftActionModal mode="reopen" onClose={vi.fn()} onSubmit={onSubmit} />,
+    );
 
-    const modal = ShiftActionModal({
-      mode: "reopen",
-      onClose: vi.fn(),
-      onSubmit,
-    }) as ReactElement<{
-      children: ReactElement<{
-        onSubmit: (event: { preventDefault: () => void }) => Promise<void>;
-      }>;
-    }>;
-    const form = modal.props.children;
-
-    await form.props.onSubmit({ preventDefault: vi.fn() });
+    await user.type(screen.getByLabelText("ملاحظة التدقيق"), "   ");
+    await user.click(screen.getByRole("button", { name: "تأكيد" }));
 
     expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("ملاحظة التدقيق مطلوبة")).toBeInTheDocument();
   });
 
   it("submits a genuinely non-empty audit note in trimmed form", async () => {
-    const stateValues = ["", "", "  valid note  ", false, ""];
-    useStateMock.mockImplementation(() => [stateValues.shift(), vi.fn()]);
-    const onSubmit = vi.fn();
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    render(
+      <ShiftActionModal mode="reopen" onClose={vi.fn()} onSubmit={onSubmit} />,
+    );
 
-    const modal = ShiftActionModal({
-      mode: "reopen",
-      onClose: vi.fn(),
-      onSubmit,
-    }) as ReactElement<{
-      children: ReactElement<{
-        onSubmit: (event: { preventDefault: () => void }) => Promise<void>;
-      }>;
-    }>;
-
-    await modal.props.children.props.onSubmit({ preventDefault: vi.fn() });
+    await user.type(screen.getByLabelText("ملاحظة التدقيق"), "  valid note  ");
+    await user.click(screen.getByRole("button", { name: "تأكيد" }));
 
     expect(onSubmit).toHaveBeenCalledWith({ note: "valid note" });
   });

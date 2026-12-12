@@ -1,42 +1,50 @@
-import type { ReactElement, ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import OrderPage from "../../../src/app/orders/detail/page";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@cashier/web-core/test-support";
 import type { OrderDetail } from "@cashier/shared";
+import OrderDetailPage from "../../../src/app/orders/detail/page";
 
-const hooks = vi.hoisted(() => ({
-  state: [] as unknown[],
-  cursor: 0,
-  effects: [] as Array<() => unknown>,
+const ORDER_ID = "019a-order";
+
+const services = vi.hoisted(() => ({
+  getOrder: vi.fn(),
+  getRefundedQuantities: vi.fn(),
+  createRefund: vi.fn(),
 }));
 
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useState: (initial: unknown) => {
-    const index = hooks.cursor++;
-    if (index >= hooks.state.length) hooks.state[index] = initial;
-    return [
-      hooks.state[index],
-      (value: unknown) => {
-        hooks.state[index] = value;
-      },
-    ];
-  },
-  useCallback: (callback: unknown) => callback,
-  useEffect: (callback: () => unknown) => {
-    hooks.effects.push(callback);
-  },
-}));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => ({ get: () => "019a-order" }),
+  useSearchParams: () => new URLSearchParams(`id=${ORDER_ID}`),
+  usePathname: () => "/orders/detail",
+  useRouter: () => ({
+    replace: vi.fn(),
+    push: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
 }));
-vi.mock("@cashier/web-core/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: { role: "admin" } }),
+vi.mock("@/services/orders-service", () => ({
+  getOrder: services.getOrder,
 }));
-vi.mock("@/services/orders-service", () => ({ getOrder: vi.fn() }));
+vi.mock("@/services/refunds-service", () => ({
+  getRefundedQuantities: services.getRefundedQuantities,
+  createRefund: services.createRefund,
+}));
+vi.mock("@cashier/web-core/services/auth-service", () => ({
+  login: vi.fn(),
+  logout: vi.fn(async () => undefined),
+  currentUser: vi.fn(async () => {
+    throw new Error("currentUser is not stubbed");
+  }),
+}));
+vi.mock("@cashier/web-core/services/branches-service", () => ({
+  listBranches: vi.fn(async () => []),
+}));
 
 const order = {
-  id: "019a-order",
+  id: ORDER_ID,
   orderNumber: "1012",
   cashierId: "c1",
   cashierName: "كاشير",
@@ -78,77 +86,41 @@ const order = {
   ],
 } as unknown as OrderDetail;
 
-function buildDetail() {
-  hooks.cursor = 0;
-  hooks.effects = [];
-  const page = OrderPage() as {
-    props: { children: ReactElement };
-  };
-  const child = page.props.children;
-  return (child.type as () => ReactElement)();
-}
-
-function renderDetail() {
-  hooks.cursor = 0;
-  hooks.effects = [];
-  hooks.state = [order, "", false, ""];
-  const page = OrderPage() as {
-    props: { children: ReactElement };
-  };
-  const child = page.props.children;
-  return (child.type as () => ReactElement)();
-}
-
-type Pairs = ReactElement;
-
-function propsOf(node: unknown): Record<string, unknown> {
-  return (node as { props?: Record<string, unknown> }).props ?? {};
-}
-
-function elements(node: ReactNode): Pairs[] {
-  if (!node || typeof node !== "object") return [];
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (typeof node !== "object" || !("type" in node)) return [];
-  const element = node as Pairs;
-  const walk: unknown[] = Object.values(propsOf(element)).filter(
-    (value) => typeof value === "object" || typeof value === "string",
-  );
-  return [element, ...walk.flatMap((value) => elements(value as ReactNode))];
-}
-
-function text(node: ReactNode): string {
-  if (node === null || node === undefined || typeof node === "boolean")
-    return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join("");
-  return text(propsOf(node).children as ReactNode);
-}
-
-describe("admin refund on the order page", () => {
-  it("shows the refund button to admins too", () => {
-    const detail = renderDetail();
-    const html = renderToStaticMarkup(detail);
-    expect(html).toContain("مرتجع");
+describe("refund on the order page", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    services.getOrder.mockResolvedValue(order);
+    services.getRefundedQuantities.mockResolvedValue([]);
   });
 
-  it("opens the refund modal when an admin clicks it", () => {
-    hooks.cursor = 0;
-    hooks.state = [order, "", false, ""];
-    const detail = buildDetail();
-    const all = elements(detail);
-    const refund = all.find(
-      (el) =>
-        "onClick" in propsOf(el) &&
-        text(propsOf(el).children as ReactNode).includes("مرتجع"),
-    );
-    expect(refund).toBeDefined();
-    (propsOf(refund).onClick as () => void)();
+  it("offers the refund action while the order has something left to refund", async () => {
+    renderWithProviders(<OrderDetailPage />);
 
-    // re-render with the click applied: index 2 (refunding) was set to true
-    hooks.cursor = 0;
-    const open = buildDetail();
-    const markup = renderToStaticMarkup(open);
-    expect(markup).toContain('aria-modal="true"');
-    expect(markup).toContain("المرتجع");
+    expect(
+      await screen.findByRole("button", { name: /مرتجع/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer it once the whole order is refunded", async () => {
+    services.getOrder.mockResolvedValue({ ...order, refundStatus: "full" });
+    renderWithProviders(<OrderDetailPage />);
+
+    expect(
+      await screen.findByRole("heading", { name: "الطلب" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /مرتجع/ })).toBeNull();
+  });
+
+  it("opens the refund dialog when the admin asks for it", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<OrderDetailPage />);
+
+    await user.click(await screen.findByRole("button", { name: /مرتجع/ }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/مرتجع الطلب 1012/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("spinbutton", { name: /كمية مرتجع قهوة/ }),
+    ).toBeInTheDocument();
   });
 });

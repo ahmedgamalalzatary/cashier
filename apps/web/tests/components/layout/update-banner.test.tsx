@@ -1,59 +1,97 @@
-import type { ReactElement, ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { UpdateBannerView } from "../../../src/components/layout/update-banner";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  UpdateBanner,
+  UpdateBannerView,
+} from "../../../src/components/layout/update-banner";
 
-type Node = ReactElement<{
-  children?: ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-}>;
+const desktop = vi.hoisted(() => ({
+  pendingUpdate: vi.fn(),
+  onUpdateAvailable: vi.fn(),
+  installUpdate: vi.fn(),
+}));
 
-function text(node: ReactNode): string {
-  if (node === null || node === undefined || typeof node === "boolean")
-    return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join("");
-  return text((node as Node).props.children);
-}
-function button(node: ReactNode): Node | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  if (Array.isArray(node)) return node.map(button).find(Boolean);
-  const element = node as Node;
-  if (element.type === "button") return element;
-  return button(element.props.children);
-}
+vi.mock("@/lib/desktop-update", () => ({
+  pendingUpdate: desktop.pendingUpdate,
+  onUpdateAvailable: desktop.onUpdateAvailable,
+  installUpdate: desktop.installUpdate,
+}));
 
 describe("update banner", () => {
   it("stays hidden until an update is available", () => {
-    expect(
-      UpdateBannerView({
-        version: null,
-        installing: false,
-        onInstall: vi.fn(),
-      }),
-    ).toBeNull();
+    const { container } = render(
+      <UpdateBannerView
+        version={null}
+        installing={false}
+        onInstall={vi.fn()}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("offers the new version and installs it on request", () => {
+  it("offers the new version and installs it on request", async () => {
+    const user = userEvent.setup();
     const onInstall = vi.fn();
-    const banner = UpdateBannerView({
-      version: "0.2.3",
-      installing: false,
-      onInstall,
-    });
-    expect(text(banner)).toContain("0.2.3");
-    const action = button(banner)!;
-    expect(text(action)).toContain("تحديث الآن");
-    action.props.onClick!();
+    render(
+      <UpdateBannerView
+        version="0.2.3"
+        installing={false}
+        onInstall={onInstall}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("0.2.3");
+    await user.click(screen.getByRole("button", { name: /تحديث الآن/ }));
     expect(onInstall).toHaveBeenCalledOnce();
   });
 
-  it("cannot be pressed twice while Cashier closes to install", () => {
-    const banner = UpdateBannerView({
-      version: "0.2.3",
-      installing: true,
-      onInstall: vi.fn(),
+  it("cannot be pressed twice while Cashier closes to install", async () => {
+    const user = userEvent.setup();
+    const onInstall = vi.fn();
+    render(
+      <UpdateBannerView version="0.2.3" installing onInstall={onInstall} />,
+    );
+
+    const button = screen.getByRole("button", {
+      name: /جارٍ إغلاق كاشير للتحديث/,
     });
-    expect(button(banner)!.props.disabled).toBe(true);
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(onInstall).not.toHaveBeenCalled();
+  });
+});
+
+describe("update banner wiring", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    desktop.pendingUpdate.mockResolvedValue(null);
+    desktop.onUpdateAvailable.mockReturnValue(() => undefined);
+    desktop.installUpdate.mockResolvedValue(undefined);
+  });
+
+  it("shows the version the desktop shell found and installs it", async () => {
+    const user = userEvent.setup();
+    desktop.pendingUpdate.mockResolvedValue("0.2.3");
+    render(<UpdateBanner />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("0.2.3");
+    await user.click(screen.getByRole("button", { name: /تحديث الآن/ }));
+    expect(desktop.installUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("offers the button again when the shell cannot close to update", async () => {
+    const user = userEvent.setup();
+    desktop.pendingUpdate.mockResolvedValue("0.2.3");
+    desktop.installUpdate.mockRejectedValue(new Error("تعذر الإغلاق"));
+    render(<UpdateBanner />);
+
+    await user.click(await screen.findByRole("button", { name: /تحديث الآن/ }));
+
+    expect(
+      await screen.findByRole("button", { name: /تحديث الآن/ }),
+    ).toBeEnabled();
   });
 });

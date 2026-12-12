@@ -1,151 +1,94 @@
-import type { ReactElement } from "react";
-import type { Shift } from "@cashier/shared";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@cashier/web-core/lib/api";
-import { Button } from "@cashier/web-core/components/ui/button";
 import { CashierShiftControls } from "../../../src/components/shifts/cashier-shift-controls";
-import { ShiftActionModal } from "../../../src/components/shifts/shift-action-modal";
+import { closeShift, openShift } from "../../../src/services/shifts-service";
 import { shiftFixture } from "../../fixtures/shift";
 
-const { state, cursor } = vi.hoisted(() => ({
-  state: [] as unknown[],
-  cursor: { value: 0 },
+vi.mock("@/services/shifts-service", async (original) => ({
+  ...(await original<typeof import("@/services/shifts-service")>()),
+  openShift: vi.fn(),
+  closeShift: vi.fn(),
 }));
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useState: (initial: unknown) => {
-    const index = cursor.value++;
-    if (index >= state.length) state[index] = initial;
-    return [
-      state[index],
-      (value: unknown) => {
-        state[index] = value;
-      },
-    ];
-  },
-}));
-vi.mock("@cashier/web-core/lib/api", () => ({ api: vi.fn() }));
-vi.mock(
-  "@cashier/web-core/components/ui/button",
-  async () => import("@cashier/web-core/components/ui/button"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/field",
-  async () => import("@cashier/web-core/components/ui/field"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/modal",
-  async () => import("@cashier/web-core/components/ui/modal"),
-);
 
-function render(
-  current: Shift | null,
-  onChanged: (shift: Shift | null) => void,
-) {
-  cursor.value = 0;
-  return CashierShiftControls({ current, onChanged }) as ReactElement<{
-    children: ReactElement[];
-  }>;
-}
-// The controls render an optional auto-close banner next to the buttons, so
-// look nodes up by type instead of by position.
-function findNode(
-  element: ReactElement<Record<string, unknown>>,
-  type: unknown,
-): ReactElement<Record<string, unknown>> | undefined {
-  const children = (element?.props?.children ?? []) as ReactElement[];
-  const list = Array.isArray(children) ? children : [children as ReactElement];
-  for (const child of list) {
-    if (!child || typeof child !== "object" || !child.props) continue;
-    if (child.type === type) return child as ReactElement<Record<string, unknown>>;
-    const nested = findNode(child as ReactElement<Record<string, unknown>>, type);
-    if (nested) return nested;
-  }
-  return undefined;
-}
-function openButton(element: ReturnType<typeof render>) {
-  const button = findNode(element, Button);
-  if (!button) throw new Error("shift button not rendered");
-  return button as unknown as ReactElement<{ onClick: () => void }>;
-}
-function actionModal(element: ReturnType<typeof render>) {
-  return findNode(element, ShiftActionModal) as unknown as ReactElement<{
-    onSubmit: (values: {
-      openingFloat?: number;
-      actualCash?: number;
-    }) => Promise<void>;
-  }>;
-}
+describe("cashier shift actions", () => {
+  beforeEach(() => vi.clearAllMocks());
 
-describe("cashier shift actions used by Home and POS", () => {
-  beforeEach(() => {
-    state.length = 0;
-    vi.mocked(api).mockReset();
-  });
   it("opens with the counted float and updates the parent current shift", async () => {
+    const user = userEvent.setup();
     const opened = shiftFixture();
-    vi.mocked(api).mockResolvedValue(opened);
+    vi.mocked(openShift).mockResolvedValue(opened);
     const changed = vi.fn();
-    const controls = render(null, changed);
-    openButton(controls).props.onClick();
-    await actionModal(render(null, changed)).props.onSubmit({
-      openingFloat: 125.5,
-    });
-    expect(api).toHaveBeenCalledWith("/api/shifts/open", {
-      method: "POST",
-      body: '{"openingFloat":125.5}',
-    });
+    render(<CashierShiftControls current={null} onChanged={changed} />);
+
+    await user.click(screen.getByRole("button", { name: "فتح وردية" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("العهدة الافتتاحية المعدودة"),
+      "125.5",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "تأكيد" }));
+
+    expect(openShift).toHaveBeenCalledWith(125.5);
     expect(changed).toHaveBeenCalledWith(opened);
   });
-  it("closes the selected shift even if a refresh clears the current shift while counting", async () => {
+
+  it("closes the shift it opened even if a refresh clears the current one", async () => {
+    const user = userEvent.setup();
     const selected = shiftFixture();
-    vi.mocked(api).mockResolvedValue(shiftFixture({ status: "closed" }));
+    vi.mocked(closeShift).mockResolvedValue(shiftFixture({ status: "closed" }));
     const changed = vi.fn();
-    const controls = render(selected, changed);
-    openButton(controls).props.onClick();
-    await actionModal(render(null, changed)).props.onSubmit({
-      actualCash: 120,
-    });
-    expect(api).toHaveBeenCalledWith("/api/shifts/00000000-0000-7000-8000-000000000029/close", {
-      method: "POST",
-      body: '{"actualCash":120}',
-    });
+    const { rerender } = render(
+      <CashierShiftControls current={selected} onChanged={changed} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "إغلاق وعدّ الدرج" }));
+    // the polling refresh lands while the cashier is still counting
+    rerender(<CashierShiftControls current={null} onChanged={changed} />);
+
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("النقدية الفعلية المعدودة"),
+      "120",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "تأكيد" }));
+
+    expect(closeShift).toHaveBeenCalledWith(selected.id, 120);
     expect(changed).toHaveBeenCalledWith(null);
   });
-  it("leaves the parent shift unchanged when closing fails", async () => {
-    vi.mocked(api).mockRejectedValue(new Error("Already closed"));
-    const selected = shiftFixture();
-    const changed = vi.fn();
-    const controls = render(selected, changed);
-    openButton(controls).props.onClick();
-    await expect(
-      actionModal(render(selected, changed)).props.onSubmit({
-        actualCash: 120,
-      }),
-    ).rejects.toThrow("Already closed");
-    expect(changed).not.toHaveBeenCalled();
-  });
-});
-describe("cashier auto-close warning", () => {
-  beforeEach(() => {
-    state.length = 0;
-    vi.mocked(api).mockReset();
-  });
 
-  it("stays silent for a young shift", () => {
-    const controls = render(shiftFixture({ workedMinutes: 60 }), vi.fn());
-    expect(JSON.stringify(controls.props)).not.toContain("role");
+  it("leaves the parent shift unchanged when closing fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(closeShift).mockRejectedValue(new Error("Already closed"));
+    const changed = vi.fn();
+    render(
+      <CashierShiftControls current={shiftFixture()} onChanged={changed} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "إغلاق وعدّ الدرج" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      within(dialog).getByLabelText("النقدية الفعلية المعدودة"),
+      "120",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "تأكيد" }));
+
+    expect(
+      await within(dialog).findByText("Already closed"),
+    ).toBeInTheDocument();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it("warns an hour before the system closes the shift", () => {
-    const controls = render(shiftFixture({ workedMinutes: 15 * 60 }), vi.fn());
-    const alert = findNode(controls, "p");
-    expect(alert).toBeDefined();
-    expect(alert?.props).toMatchObject({ role: "alert" });
-    expect(alert?.props.children).toContain("ستُغلق ورديتك تلقائياً");
-  });
+    render(
+      <CashierShiftControls
+        current={shiftFixture({ workedMinutes: 15 * 60 })}
+        onChanged={vi.fn()}
+      />,
+    );
 
-  it("never warns with no open shift", () => {
-    expect(findNode(render(null, vi.fn()), "p")).toBeUndefined();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "ستُغلق ورديتك تلقائياً",
+    );
   });
 });

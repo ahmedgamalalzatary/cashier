@@ -1,58 +1,64 @@
-import { testId } from "@cashier/shared/test-support";
-import { renderToStaticMarkup } from "react-dom/server";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import {
+  renderWithProviders,
+  testCashier,
+} from "@cashier/web-core/test-support";
 import PosPage from "../../../src/app/pos/page";
 
-vi.mock("@cashier/web-core/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: { id: testId(9), role: "cashier", name: "Cashier" } }),
+const data = vi.hoisted(() => ({
+  catalog: {
+    products: [],
+    categories: [],
+    stale: false,
+    lastSuccessfulSyncAt: null,
+    syncError: null,
+    localCategories: [],
+    localProducts: [],
+  },
+  resolveCatalog: null as null | (() => void),
 }));
-vi.mock(
-  "@/components/shifts/cashier-shift-controls",
-  async () => import("../../../src/components/shifts/cashier-shift-controls"),
-);
-vi.mock(
-  "@/components/pos/order-receipt",
-  async () => import("../../../src/components/pos/order-receipt"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/button",
-  async () => import("@cashier/web-core/components/ui/button"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/modal",
-  async () => import("@cashier/web-core/components/ui/modal"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/field",
-  async () => import("@cashier/web-core/components/ui/field"),
-);
-vi.mock("@cashier/web-core/lib/format", async () => import("@cashier/web-core/lib/format"));
-vi.mock(
-  "@/models/catalog-refresh",
-  async () => import("../../../src/models/catalog-refresh"),
-);
-vi.mock(
-  "@/models/pos-model",
-  async () => import("../../../src/models/pos-model"),
-);
-vi.mock(
-  "@/services/orders-service",
-  async () => import("../../../src/services/orders-service"),
-);
-vi.mock(
-  "@/services/shifts-service",
-  async () => import("../../../src/services/shifts-service"),
-);
-vi.mock(
-  "@/services/products-service",
-  async () => import("../../../src/services/products-service"),
-);
+
+vi.mock("@/services/orders-service", async (original) => ({
+  ...(await original<typeof import("@/services/orders-service")>()),
+  listCatalog: vi.fn(
+    () =>
+      new Promise((resolve) => {
+        data.resolveCatalog = () => resolve(data.catalog);
+      }),
+  ),
+  listOrders: vi.fn(async () => []),
+}));
+vi.mock("@/services/shifts-service", async (original) => ({
+  ...(await original<typeof import("@/services/shifts-service")>()),
+  getCurrentShift: vi.fn(async () => null),
+}));
+vi.mock("@/services/inventory-service", async (original) => ({
+  ...(await original<typeof import("@/services/inventory-service")>()),
+  getCafeWarehouseStock: vi.fn(async () => []),
+}));
+vi.mock("@cashier/web-core/services/auth-service", () => ({
+  login: vi.fn(),
+  logout: vi.fn(async () => undefined),
+  currentUser: vi.fn(async () => {
+    throw new Error("currentUser is not stubbed");
+  }),
+}));
+vi.mock("@cashier/web-core/services/branches-service", () => ({
+  listBranches: vi.fn(async () => []),
+}));
 
 describe("cashier POS shift entry points", () => {
-  it("renders direct open and history controls, disabled until POS finishes loading", () => {
-    const html = renderToStaticMarkup(<PosPage />);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>فتح وردية<\/button>/);
-    expect(html).toContain("سجل وردياتي");
-    expect(html).not.toContain('href="/shifts"');
+  it("keeps the shift controls disabled until the POS finishes loading", async () => {
+    renderWithProviders(<PosPage />, { user: testCashier });
+
+    const open = await screen.findByRole("button", { name: "فتح وردية" });
+    expect(open).toBeDisabled();
+    expect(screen.getByRole("button", { name: "سجل وردياتي" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: /سجل الورديات/ })).toBeNull();
+
+    data.resolveCatalog!();
+
+    await waitFor(() => expect(open).toBeEnabled());
   });
 });

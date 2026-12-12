@@ -1,96 +1,71 @@
-import { testId } from "@cashier/shared/test-support";
-import { renderToStaticMarkup } from "react-dom/server";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { renderWithProviders } from "@cashier/web-core/test-support";
 import PosPage from "../../../src/app/pos/page";
 
-const { cursor } = vi.hoisted(() => ({ cursor: { value: 0 } }));
-vi.mock("react", async (original) => {
-  const react = await original<typeof import("react")>();
-  return {
-    ...react,
-    useState: (initial: unknown) => {
-      const index = cursor.value++;
-      return react.useState(
-        index === 0
-          ? {
-              products: [],
-              categories: [],
-              stale: false,
-              lastSuccessfulSyncAt: null,
-              syncError: null,
-              localCategories: [
-                { id: testId(1), name: "مشروبات", parentId: null },
-                { id: testId(2), name: "قهوة", parentId: testId(1) },
-              ],
-              localProducts: [
-                {
-                  id: testId(9),
-                  name: "تركي سنجل",
-                  categoryId: testId(2),
-                  sellingPrice: "35.00",
-                  stockUnit: "فنجان",
-                },
-              ],
-            }
-          : initial === true
-            ? false
-            : initial,
-      );
-    },
-  };
-});
-vi.mock("@cashier/web-core/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: { id: testId(9), role: "cashier", name: "Cashier" } }),
+const data = vi.hoisted(() => ({
+  catalog: {
+    products: [],
+    categories: [],
+    stale: false,
+    lastSuccessfulSyncAt: null,
+    syncError: null,
+    localCategories: [
+      {
+        id: "00000000-0000-7000-8000-000000000001",
+        name: "مشروبات",
+        parentId: null,
+      },
+      {
+        id: "00000000-0000-7000-8000-000000000002",
+        name: "قهوة",
+        parentId: "00000000-0000-7000-8000-000000000001",
+      },
+    ],
+    localProducts: [
+      {
+        id: "00000000-0000-7000-8000-000000000009",
+        name: "تركي سنجل",
+        categoryId: "00000000-0000-7000-8000-000000000002",
+        sellingPrice: "35.00",
+        stockUnit: "فنجان",
+      },
+    ],
+  },
 }));
-vi.mock(
-  "@/components/shifts/cashier-shift-controls",
-  async () => import("../../../src/components/shifts/cashier-shift-controls"),
-);
-vi.mock(
-  "@/components/pos/order-receipt",
-  async () => import("../../../src/components/pos/order-receipt"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/button",
-  async () => import("@cashier/web-core/components/ui/button"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/modal",
-  async () => import("@cashier/web-core/components/ui/modal"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/field",
-  async () => import("@cashier/web-core/components/ui/field"),
-);
-vi.mock("@cashier/web-core/lib/format", async () => import("@cashier/web-core/lib/format"));
-vi.mock(
-  "@/models/catalog-refresh",
-  async () => import("../../../src/models/catalog-refresh"),
-);
-vi.mock(
-  "@/models/pos-model",
-  async () => import("../../../src/models/pos-model"),
-);
-vi.mock(
-  "@/services/orders-service",
-  async () => import("../../../src/services/orders-service"),
-);
-vi.mock(
-  "@/services/shifts-service",
-  async () => import("../../../src/services/shifts-service"),
-);
-vi.mock(
-  "@/services/products-service",
-  async () => import("../../../src/services/products-service"),
-);
+
+vi.mock("@/services/orders-service", async (original) => ({
+  ...(await original<typeof import("@/services/orders-service")>()),
+  listCatalog: vi.fn(async () => data.catalog),
+  listOrders: vi.fn(async () => []),
+}));
+vi.mock("@/services/shifts-service", async (original) => ({
+  ...(await original<typeof import("@/services/shifts-service")>()),
+  getCurrentShift: vi.fn(async () => null),
+}));
+vi.mock("@/services/inventory-service", async (original) => ({
+  ...(await original<typeof import("@/services/inventory-service")>()),
+  getCafeWarehouseStock: vi.fn(async () => []),
+}));
+vi.mock("@cashier/web-core/services/auth-service", () => ({
+  login: vi.fn(),
+  logout: vi.fn(async () => undefined),
+  currentUser: vi.fn(async () => {
+    throw new Error("currentUser is not stubbed");
+  }),
+}));
+vi.mock("@cashier/web-core/services/branches-service", () => ({
+  listBranches: vi.fn(async () => []),
+}));
 
 describe("local POS catalog", () => {
-  it("shows the local menu product, selling price, stock unit and main-category controls", () => {
-    cursor.value = 0;
-    const html = renderToStaticMarkup(<PosPage />);
-    expect(html).toContain("تركي سنجل");
-    expect(html).toContain("٣٥");
-    expect(html).toContain("فنجان");
-    expect(html).toContain("مشروبات");
+  it("shows the local menu product, selling price, stock unit and main-category controls", async () => {
+    renderWithProviders(<PosPage />);
+
+    const name = await screen.findByText("تركي سنجل");
+    const tile = name.closest("button");
+    expect(tile).toHaveTextContent("فنجان");
+    expect(tile).toHaveTextContent(/٣٥/);
+    expect(screen.getByRole("button", { name: "مشروبات" })).toBeInTheDocument();
   });
 });

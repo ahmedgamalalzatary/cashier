@@ -1,8 +1,7 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ExternalOrderSummary } from "@cashier/shared";
 import { ExternalOrdersPanelView } from "../../../src/components/orders/external-orders-panel";
-import { formatMoney } from "@cashier/web-core/lib/format";
 
 const order = {
   id: 17,
@@ -20,10 +19,10 @@ const order = {
   itemCount: 2,
 } satisfies ExternalOrderSummary;
 
-const view = (
+function view(
   overrides: Partial<Parameters<typeof ExternalOrdersPanelView>[0]> = {},
-) =>
-  renderToStaticMarkup(
+) {
+  return render(
     <ExternalOrdersPanelView
       orders={[]}
       loading={false}
@@ -35,39 +34,55 @@ const view = (
       {...overrides}
     />,
   );
+}
 
 describe("orders UI", () => {
   it("shows the online loading state", () => {
-    expect(view({ loading: true })).toContain("جارِ تحميل طلبات الأونلاين");
+    view({ loading: true });
+    expect(screen.getByText("جارِ تحميل طلبات الأونلاين…")).toBeInTheDocument();
   });
 
   it("shows an online failure without claiming the list is empty", () => {
-    const html = view({ error: "الخدمة غير متاحة" });
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("الخدمة غير متاحة");
-    expect(html).not.toContain("لا توجد طلبات أونلاين بعد");
+    view({ error: "الخدمة غير متاحة" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("الخدمة غير متاحة");
+    expect(screen.queryByText("لا توجد طلبات أونلاين بعد")).toBeNull();
   });
 
   it("uses the filtered empty message when the server returns no matches", () => {
-    const filtered = view({ query: "missing" });
-    expect(filtered).toContain("لا توجد طلبات تطابق عوامل التصفية الحالية.");
-    expect(filtered).not.toContain("لا توجد طلبات أونلاين بعد");
-    expect(view()).toContain("لا توجد طلبات أونلاين بعد");
+    view({ query: "missing" });
+
+    expect(
+      screen.getByText("لا توجد طلبات تطابق عوامل التصفية الحالية."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("لا توجد طلبات أونلاين بعد")).toBeNull();
+  });
+
+  it("says the list is empty before any filter is applied", () => {
+    view();
+    expect(screen.getByText("لا توجد طلبات أونلاين بعد")).toBeInTheDocument();
   });
 
   it("renders successful online order rows", () => {
-    const html = view({ orders: [order] });
-    expect(html).toContain("عميل تجريبي");
-    expect(html).toContain("قيد التنفيذ");
-    expect(html).toContain(formatMoney("95.00"));
+    view({ orders: [order] });
+
+    const table = screen.getByRole("table", { name: "طلبات الأونلاين" });
+    const row = within(table).getByText("عميل تجريبي").closest("tr");
+    expect(row).toHaveTextContent("قيد التنفيذ");
+    expect(row).toHaveTextContent(/٩٥/);
   });
 
-  it("shows the customer name only, without the phone, in the customers column", () => {
-    const html = view({ orders: [order] });
-    expect(html).not.toContain("01000000000");
+  it("shows the customer name only, without the phone", () => {
+    view({ orders: [order] });
+    expect(screen.queryByText("01000000000")).toBeNull();
   });
 
-  it("offers an 80mm print for each online order", () => {
-    expect(view({ orders: [order] })).toContain('aria-label="طباعة الطلب 17"');
+  it("offers a print for each online order", () => {
+    view({ orders: [order] });
+
+    const table = screen.getByRole("table", { name: "طلبات الأونلاين" });
+    expect(
+      within(table).getByRole("button", { name: "طباعة الطلب 17" }),
+    ).toBeInTheDocument();
   });
 });

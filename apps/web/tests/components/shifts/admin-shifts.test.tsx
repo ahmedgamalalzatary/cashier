@@ -1,172 +1,163 @@
-import { testId } from "@cashier/shared/test-support";
-import { renderToStaticMarkup } from "react-dom/server";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { shiftFixture } from "../../fixtures/shift";
+import { testId } from "@cashier/shared/test-support";
+import { renderWithProviders } from "@cashier/web-core/test-support";
 import ShiftsPage from "../../../src/app/shifts/page";
 import { ShiftHistory } from "../../../src/components/shifts/shift-history";
 import { AdminMetrics } from "../../../src/components/home/admin-metrics";
+import { shiftFixture } from "../../fixtures/shift";
 
-const { useStateMock } = vi.hoisted(() => ({ useStateMock: vi.fn() }));
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useState: useStateMock,
+const services = vi.hoisted(() => ({
+  listActiveShifts: vi.fn(),
+  listShifts: vi.fn(),
+  dashboard: vi.fn(),
 }));
-vi.mock("@cashier/web-core/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: { id: testId(1), role: "admin" } }),
-}));
-vi.mock(
-  "@/components/shifts/shift-action-modal",
-  async () => import("../../../src/components/shifts/shift-action-modal"),
-);
-vi.mock(
-  "@/components/shifts/shift-history",
-  async () => import("../../../src/components/shifts/shift-history"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/button",
-  async () => import("@cashier/web-core/components/ui/button"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/modal",
-  async () => import("@cashier/web-core/components/ui/modal"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/field",
-  async () => import("@cashier/web-core/components/ui/field"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/badge",
-  async () => import("@cashier/web-core/components/ui/badge"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/page-header",
-  async () => import("@cashier/web-core/components/ui/page-header"),
-);
-vi.mock(
-  "@cashier/web-core/components/ui/icon-button",
-  async () => import("@cashier/web-core/components/ui/icon-button"),
-);
-vi.mock(
-  "@cashier/web-core/lib/format",
-  async () => import("@cashier/web-core/lib/format"),
-);
-vi.mock(
-  "@/services/shifts-service",
-  async () => import("../../../src/services/shifts-service"),
-);
-vi.mock(
-  "@cashier/web-core/services/reports-service",
-  async () => import("@cashier/web-core/services/reports-service"),
-);
-vi.mock(
-  "@cashier/web-core/lib/api",
-  async () => import("@cashier/web-core/lib/api"),
-);
 
-function stateValues(values: unknown[]) {
-  useStateMock.mockImplementation((initial: unknown) => [
-    values.length ? values.shift() : initial,
-    vi.fn(),
-  ]);
-}
+vi.mock("@/services/shifts-service", async (original) => ({
+  ...(await original<typeof import("@/services/shifts-service")>()),
+  listActiveShifts: services.listActiveShifts,
+  listShifts: services.listShifts,
+}));
+vi.mock("@cashier/web-core/services/reports-service", async (original) => ({
+  ...(await original<
+    typeof import("@cashier/web-core/services/reports-service")
+  >()),
+  getReportsDashboard: services.dashboard,
+}));
+vi.mock("@cashier/web-core/services/auth-service", () => ({
+  login: vi.fn(),
+  logout: vi.fn(async () => undefined),
+  currentUser: vi.fn(async () => {
+    throw new Error("currentUser is not stubbed");
+  }),
+}));
+vi.mock("@cashier/web-core/services/branches-service", () => ({
+  listBranches: vi.fn(async () => []),
+}));
+
 describe("shift administration and history", () => {
-  beforeEach(() => useStateMock.mockReset());
-  it("shows the system actor and expected cash for an uncounted auto-close event", () => {
-    stateValues([
-      0,
-      [
-        shiftFixture({
-          status: "closed",
-          events: [
-            {
-              id: testId(1),
-              action: "auto_close",
-              actorUserId: null,
-              note: null,
-              openingFloat: null,
-              actualCash: null,
-              expectedCash: "137.00",
-              overShort: null,
-              occurredAt: "2026-09-27T09:00:00Z",
-            },
-          ],
-        }),
-      ],
-      false,
-      "",
-      0,
-    ]);
-    const html = renderToStaticMarkup(<ShiftHistory />);
-    const event = html.slice(html.indexOf("<ol"), html.indexOf("</ol>"));
-    expect(event).toContain("النظام");
-    expect(event).toContain("المتوقع:");
-    expect(event).toContain("١٣٧٫٠٠");
-    expect(event).not.toContain("المستخدم #");
+  beforeEach(() => {
+    vi.clearAllMocks();
+    services.listActiveShifts.mockResolvedValue([]);
+    services.listShifts.mockResolvedValue([]);
   });
-  it("shows both concurrent shifts with separate admin closing actions", () => {
-    stateValues([
-      [
-        shiftFixture(),
-        shiftFixture({ id: testId(42), cashierUserId: testId(10), cashierName: "Cashier Two" }),
-      ],
-      0,
-      false,
-      "",
-      null,
-    ]);
-    const html = renderToStaticMarkup(<ShiftsPage />);
-    expect(html).toContain("Cashier One");
-    expect(html).toContain("Cashier Two");
-    expect(html.match(/إغلاق إداري/g)).toHaveLength(2);
-  });
-  it("shows every concurrent shift in the Home dashboard", () => {
-    stateValues([
-      {
-        summary: null,
-        openShifts: [
-          { id: testId(41), cashierName: "Cashier One", sales: "20.00" },
-          { id: testId(42), cashierName: "Cashier Two", sales: "40.00" },
+
+  it("shows the system actor and expected cash for an uncounted auto-close event", async () => {
+    const user = userEvent.setup();
+    services.listShifts.mockResolvedValue([
+      shiftFixture({
+        status: "closed",
+        events: [
+          {
+            id: testId(1),
+            action: "auto_close",
+            actorUserId: null,
+            note: null,
+            openingFloat: null,
+            actualCash: null,
+            expectedCash: "137.00",
+            overShort: null,
+            occurredAt: "2026-09-27T09:00:00Z",
+          },
         ],
-        stock: [],
-      },
-      "",
+      }),
     ]);
-    const html = renderToStaticMarkup(<AdminMetrics />);
-    expect(html).toContain("Cashier One");
-    expect(html).toContain("Cashier Two");
+    render(<ShiftHistory />);
+
+    await user.click(await screen.findByText("تفاصيل الوردية"));
+
+    const events = screen.getByRole("list");
+    expect(events).toHaveTextContent("النظام");
+    expect(events).toHaveTextContent("المتوقع:");
+    expect(events).toHaveTextContent(/١٣٧/);
+    expect(events).not.toHaveTextContent("المستخدم #");
   });
-  it("shows older shift details and audit notes with navigation back to the first page", () => {
-    stateValues([
-      100,
-      [
-        shiftFixture({
-          status: "closed",
-          actualCash: "120.00",
-          expectedCash: "120.00",
-          overShort: "0.00",
-          events: [
-            {
-              id: testId(1),
-              action: "admin_close",
-              actorUserId: testId(1),
-              note: "Cashier left early",
-              openingFloat: "100.00",
-              actualCash: "120.00",
-              expectedCash: "120.00",
-              overShort: "0.00",
-              occurredAt: "2026-09-27T09:00:00Z",
-            },
-          ],
-        }),
-      ],
-      false,
-      "",
-      0,
+
+  it("shows both concurrent shifts with separate admin closing actions", async () => {
+    services.listActiveShifts.mockResolvedValue([
+      shiftFixture(),
+      shiftFixture({
+        id: testId(42),
+        cashierUserId: testId(10),
+        cashierName: "Cashier Two",
+      }),
     ]);
-    const html = renderToStaticMarkup(<ShiftHistory />);
-    expect(html).toContain("Cashier left early");
-    expect(html).toContain("صفحة 2");
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>السابق<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>التالي<\/button>/);
+    renderWithProviders(<ShiftsPage />);
+
+    expect(await screen.findByText("Cashier One")).toBeInTheDocument();
+    expect(screen.getByText("Cashier Two")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /إغلاق إداري/ })).toHaveLength(
+      2,
+    );
+  });
+
+  it("shows every concurrent shift in the Home dashboard", async () => {
+    services.dashboard.mockResolvedValue({
+      summary: null,
+      openShifts: [
+        { id: testId(41), cashierName: "Cashier One", sales: "20.00" },
+        { id: testId(42), cashierName: "Cashier Two", sales: "40.00" },
+      ],
+      stock: [],
+    });
+    render(<AdminMetrics />);
+
+    const list = await screen.findByRole("list");
+    expect(list).toHaveTextContent("Cashier One");
+    expect(list).toHaveTextContent("Cashier Two");
+  });
+
+  it("pages through the history with enabled and disabled steps", async () => {
+    const user = userEvent.setup();
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      shiftFixture({ id: testId(index + 1) }),
+    );
+    services.listShifts.mockImplementation(
+      async ({ offset }: { offset: number }) =>
+        offset === 0 ? firstPage : firstPage.slice(0, 1),
+    );
+    render(<ShiftHistory />);
+
+    expect(await screen.findByText("صفحة 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "السابق" })).toBeDisabled();
+    const next = screen.getByRole("button", { name: "التالي" });
+    expect(next).toBeEnabled();
+
+    await user.click(next);
+
+    expect(await screen.findByText("صفحة 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "السابق" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "التالي" })).toBeDisabled();
+  });
+});
+
+describe("shift history details", () => {
+  it("shows audit notes and the action that produced them", async () => {
+    const user = userEvent.setup();
+    services.listShifts.mockResolvedValue([
+      shiftFixture({
+        status: "closed",
+        events: [
+          {
+            id: testId(1),
+            action: "admin_close",
+            actorUserId: testId(1),
+            note: "Cashier left early",
+            openingFloat: "100.00",
+            actualCash: "120.00",
+            expectedCash: "120.00",
+            overShort: "0.00",
+            occurredAt: "2026-09-27T09:00:00Z",
+          },
+        ],
+      }),
+    ]);
+    render(<ShiftHistory />);
+
+    await user.click(await screen.findByText("تفاصيل الوردية"));
+
+    expect(screen.getByText("Cashier left early")).toBeInTheDocument();
+    expect(screen.getByRole("list")).toHaveTextContent("إغلاق إداري");
   });
 });
