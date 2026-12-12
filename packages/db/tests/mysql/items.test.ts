@@ -53,6 +53,7 @@ describe("items CRUD", () => {
     expect(list.body).toHaveLength(1);
     expect(list.body[0]).toMatchObject({
       name: "بن برازيلي",
+      code: expect.any(Number),
       categoryId,
       categoryName: "خامات",
       type: "raw",
@@ -225,8 +226,11 @@ describe("main warehouse stock view", () => {
     const response = await api().get("/api/inventory/main/stock");
     expect(response.status).toBe(200);
     expect(response.body).toHaveLength(1);
+    const listed = await api().get("/api/items");
     expect(response.body[0]).toMatchObject({
       itemId: created.body.id,
+      // the warehouse labels rows by the item's system code
+      code: listed.body[0].code,
       quantity: "3.000",
       stockValue: "7.500000000",
       minimumLevel: "4.000",

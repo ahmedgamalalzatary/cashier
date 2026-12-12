@@ -48,7 +48,12 @@ describe("cafe transfer requests", () => {
     expect(detail.status).toBe(200);
     expect(detail.body.shiftId).toBe(openedShiftId);
     expect(detail.body.lines).toEqual([
-      expect.objectContaining({ itemId, itemName: "بن", quantity: "3.500" }),
+      expect.objectContaining({
+        itemId,
+        itemName: "بن",
+        itemCode: expect.any(Number),
+        quantity: "3.500",
+      }),
     ]);
     const shift = await request(app())
       .get("/api/shifts/current")

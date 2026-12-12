@@ -68,6 +68,17 @@ describe("refunds", () => {
       .set(adminAuthorization);
     expect(asAdmin.body.totalCostReturned).toBe("3.00");
     expect(asAdmin.body.lines[0].returnedCost).toBe("3.00");
+    // the gross line amount is the pre-discount value, kept beside the cash refund
+    expect(asAdmin.body.lines[0].grossAmount).toBe("10.00");
+    expect(asAdmin.body.lines[0].itemCode).toEqual(expect.any(Number));
+    // the order now reports the partial refund on its own row
+    const detail = await request(app())
+      .get(`/api/orders/${fixture.orderId}`)
+      .set(authorization);
+    expect(detail.body).toMatchObject({
+      refundStatus: "partial",
+      refundedAmount: "9.00",
+    });
     const shift = (
       await request(app()).get("/api/shifts/current").set(authorization)
     ).body;

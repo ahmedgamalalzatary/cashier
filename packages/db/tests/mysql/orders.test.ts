@@ -336,7 +336,11 @@ describe("external-product POS orders", () => {
       hasStockDeficit: true,
     });
     expect(response.body.lines[0].allocations).toEqual([
-      expect.objectContaining({ quantity: "0.010", batchId: fixture.batchId }),
+      expect.objectContaining({
+        quantity: "0.010",
+        batchId: fixture.batchId,
+        itemCode: expect.any(Number),
+      }),
       expect.objectContaining({ quantity: "0.070", batchId: null }),
     ]);
     // the deficit is priced at the last known cost, admin eyes only

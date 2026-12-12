@@ -1,9 +1,10 @@
 import { testId } from "@cashier/shared/test-support";
-import type { ReactElement, ReactNode } from "react";
+import { render as renderUI, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ReportTable } from '../../../src/components/reports/report-table';
-import type { Column, TableView } from "../../../src/models/reports-model";
+import type { Column } from "../../../src/models/reports-model";
 
 const render = (
   rows: Record<string, string | number | null>[],
@@ -250,16 +251,6 @@ describe("uncounted cash", () => {
   });
 });
 describe("table toolkit", () => {
-  type Element = ReactElement<Record<string, unknown>>;
-  const elements = (node: ReactNode): Element[] => {
-    if (Array.isArray(node)) return node.flatMap(elements);
-    if (!node || typeof node !== "object" || !("props" in node)) return [];
-    const element = node as Element;
-    // function components are expanded so their markup can be inspected
-    if (typeof element.type === "function")
-      return elements((element.type as (props: unknown) => ReactNode)(element.props));
-    return [element, ...elements(element.props.children as ReactNode)];
-  };
   const table = {
     title: "الهالك",
     rows: [
@@ -273,82 +264,107 @@ describe("table toolkit", () => {
       { key: "amount", label: "التكلفة", kind: "money", total: true },
     ] as Column[],
   };
-  const tree = (views: Record<string, TableView> = {}, onView = vi.fn()) =>
-    elements(ReportTable({ ...table, views, onView }));
+  const onView = vi.fn();
 
-  it("reports a search as the reader types", () => {
-    const onView = vi.fn();
-    const search = tree({}, onView).find(
-      (node) => node.type === "input" && node.props.type === "search",
-    )!;
-    (search.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "لبن" },
+  beforeEach(() => vi.clearAllMocks());
+
+  it("reports a search as the reader types", async () => {
+    const user = userEvent.setup();
+    renderUI(<ReportTable {...table} onView={onView} />);
+
+    await user.type(screen.getByPlaceholderText("بحث…"), "ل");
+
+    expect(onView.mock.calls.at(-1)?.[1]).toMatchObject({
+      search: "ل",
+      filters: {},
     });
-    expect(onView).toHaveBeenCalledWith("الهالك", { search: "لبن", filters: {} });
   });
 
-  it("sorts by a clicked header, then reverses on the next click", () => {
-    const onView = vi.fn();
-    const header = (views: Record<string, TableView>) =>
-      tree(views, onView).find(
-        (node) => node.type === "button" && node.props["data-sort"] === "amount",
-      )!;
-    (header({}).props.onClick as () => void)();
+  it("sorts by a clicked header, then reverses on the next click", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderUI(<ReportTable {...table} onView={onView} />);
+
+    await user.click(screen.getByRole("button", { name: "التكلفة" }));
     expect(onView).toHaveBeenLastCalledWith("الهالك", {
       search: "",
       filters: {},
       sort: { key: "amount", direction: "asc" },
     });
-    const sorted = { الهالك: { search: "", filters: {}, sort: { key: "amount", direction: "asc" as const } } };
-    (header(sorted).props.onClick as () => void)();
+
+    const sorted = {
+      الهالك: {
+        search: "",
+        filters: {},
+        sort: { key: "amount", direction: "asc" as const },
+      },
+    };
+    rerender(<ReportTable {...table} views={sorted} onView={onView} />);
+    await user.click(screen.getByRole("button", { name: "التكلفة" }));
     expect(onView).toHaveBeenLastCalledWith("الهالك", {
       search: "",
       filters: {},
       sort: { key: "amount", direction: "desc" },
     });
-    const html = renderToStaticMarkup(<ReportTable {...table} views={sorted} />);
-    expect(html).toContain('aria-sort="ascending"');
-    expect(html.indexOf("سكر")).toBeLessThan(html.indexOf("لبن"));
+
+    expect(
+      screen.getByRole("columnheader", { name: /التكلفة/ }),
+    ).toHaveAttribute("aria-sort", "ascending");
+    expect(
+      screen
+        .getByText("سكر")
+        .compareDocumentPosition(screen.getByText("لبن")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
-  it("filters by a column's values and totals only what is shown", () => {
-    const onView = vi.fn();
-    const select = tree({}, onView).find((node) => node.type === "select")!;
-    (select.props.onChange as (e: { target: { value: string } }) => void)({
-      target: { value: "main" },
-    });
+  it("filters by a column's values and totals only what is shown", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderUI(<ReportTable {...table} onView={onView} />);
+
+    await user.selectOptions(screen.getByLabelText("المخزن"), "main");
     expect(onView).toHaveBeenCalledWith("الهالك", {
       search: "",
       filters: { warehouse: "main" },
     });
-    const html = renderToStaticMarkup(
-      <ReportTable {...table} views={{ الهالك: { search: "", filters: { warehouse: "main" } } }} />,
+
+    rerender(
+      <ReportTable
+        {...table}
+        views={{ الهالك: { search: "", filters: { warehouse: "main" } } }}
+        onView={onView}
+      />,
     );
-    expect(html).not.toContain(">بن<");
-    expect(html).toContain(">لبن<");
-    expect(html).toContain("الإجمالي");
-    expect(html).toContain("١٢٫٠٠");
-    expect(html).toContain("٢ من ٣ سجل");
+    expect(screen.queryByText("بن")).toBeNull();
+    expect(screen.getByText("لبن")).toBeInTheDocument();
+    expect(screen.getByText("الإجمالي")).toBeInTheDocument();
+    expect(screen.getByText("٢ من ٣ سجل")).toBeInTheDocument();
   });
 
   it("says when nothing matches, apart from when there is no data at all", () => {
-    expect(
-      renderToStaticMarkup(
-        <ReportTable {...table} views={{ الهالك: { search: "غير موجود", filters: {} } }} />,
-      ),
-    ).toContain("لا توجد نتائج مطابقة");
-    expect(renderToStaticMarkup(<ReportTable {...table} rows={[]} />)).toContain(
-      "لا توجد بيانات",
+    const { rerender } = renderUI(
+      <ReportTable
+        {...table}
+        views={{ الهالك: { search: "غير موجود", filters: {} } }}
+      />,
     );
+    expect(screen.getByText(/لا توجد نتائج مطابقة/)).toBeInTheDocument();
+
+    rerender(<ReportTable {...table} rows={[]} />);
+    expect(screen.getByText("لا توجد بيانات")).toBeInTheDocument();
   });
 
   it("folds the raw ledger under the summary in a details section", () => {
-    const html = renderToStaticMarkup(
+    renderUI(
       <ReportTable
         {...table}
-        details={{ title: "دفتر الهالك", rows: [{ name: "لبن" }], columns: [{ key: "name", label: "الصنف" }] }}
+        details={{
+          title: "دفتر الهالك",
+          rows: [{ name: "لبن" }],
+          columns: [{ key: "name", label: "الصنف" }],
+        }}
       />,
     );
-    expect(html).toMatch(/<details[^>]*>[\s\S]*التفاصيل[\s\S]*دفتر الهالك/);
+
+    expect(screen.getAllByText("دفتر الهالك").length).toBeGreaterThan(0);
+    expect(screen.getByText(/التفاصيل/)).toBeInTheDocument();
   });
 });

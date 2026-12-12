@@ -74,4 +74,23 @@ describe("cached external orders", () => {
       }),
     );
   });
+
+  it("treats % and _ in the search as literal characters", async () => {
+    const repository = new ExternalOrdersRepository(db);
+    await repository.insertUnseen([
+      order(51, { customerName: "خصم 50% اليوم" }),
+      order(52, { customerName: "كوبون 50 ريال" }),
+    ]);
+    const authorization = await loginAs(createApp(db, appOptions), "admin");
+
+    const response = await request(createApp(db, appOptions))
+      .get("/api/orders/external")
+      .query({ search: "50%", page: 1, pageSize: 10 })
+      .set(authorization);
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.map((row: { id: number }) => row.id)).toEqual([
+      51,
+    ]);
+  });
 });

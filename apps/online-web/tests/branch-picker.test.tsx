@@ -1,7 +1,7 @@
-import type { Branch } from "@cashier/shared";
-import type { ReactElement, ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Branch } from "@cashier/shared";
 
 const scope = vi.hoisted(() => ({
   branch: null as Branch | null,
@@ -25,19 +25,12 @@ const active: Branch = {
   isActive: true,
   createdAt: "2026-10-08T00:00:00Z",
 };
-const archived: Branch = { ...active, id: active.id.replace("1", "2"), name: "فرع قديم", isActive: false };
-
-function elements(node: ReactNode, found: ReactElement[] = []) {
-  if (Array.isArray(node)) {
-    for (const child of node) elements(child, found);
-    return found;
-  }
-  if (typeof node !== "object" || node === null || !("props" in node))
-    return found;
-  found.push(node as ReactElement);
-  elements((node.props as { children?: ReactNode }).children, found);
-  return found;
-}
+const archived: Branch = {
+  ...active,
+  id: active.id.replace("1", "2"),
+  name: "فرع قديم",
+  isActive: false,
+};
 
 beforeEach(() => {
   scope.branch = active;
@@ -47,20 +40,21 @@ beforeEach(() => {
 
 describe("online branch picker", () => {
   it("offers the branches this admin may read, marking an archived one", () => {
-    const html = renderToStaticMarkup(BranchPicker() as never);
+    render(<BranchPicker />);
 
-    expect(html).toContain("فرع الشمال");
-    expect(html).toContain("فرع قديم (مؤرشف)");
+    expect(
+      screen.getByRole("option", { name: "فرع الشمال" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "فرع قديم (مؤرشف)" }),
+    ).toBeInTheDocument();
   });
 
-  it("passes a chosen branch to the provider", () => {
-    const select = elements(BranchPicker() as never).find(
-      (node) => node.type === "select",
-    )!;
+  it("passes a chosen branch to the provider", async () => {
+    const user = userEvent.setup();
+    render(<BranchPicker />);
 
-    (select.props as { onChange: (event: unknown) => void }).onChange({
-      target: { value: archived.id },
-    });
+    await user.selectOptions(screen.getByLabelText("الفرع"), archived.id);
 
     expect(scope.selectBranch).toHaveBeenCalledWith(archived.id);
   });
@@ -68,10 +62,9 @@ describe("online branch picker", () => {
   it("shows that there is no branch instead of an empty dropdown", () => {
     scope.branch = null;
     scope.branches = [];
+    render(<BranchPicker />);
 
-    const rendered = elements(BranchPicker() as never);
-
-    expect(rendered.filter((node) => node.type === "select")).toEqual([]);
-    expect(renderToStaticMarkup(BranchPicker() as never)).toContain("لا يوجد فرع");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("لا يوجد فرع")).toBeInTheDocument();
   });
 });

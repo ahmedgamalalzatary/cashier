@@ -24,13 +24,20 @@ describe("refundStatusFor", () => {
     ).toBe("full");
   });
 
-  it("is full when a returned quantity slightly out-runs the sale rounding", () => {
-    expect(
-      refundStatusFor([
-        { soldQuantity: "2.000", refundedQuantity: "2.000", refundedAmount: "4.00" },
-      ]),
-    ).toBe("full");
-  });
+  it.each([
+    ["1.999", "full"],
+    ["1.998", "partial"],
+    ["2.001", "full"],
+  ])(
+    "treats %s returned against 2.000 sold as %s, around the one-thousandth tolerance",
+    (refundedQuantity, expected) => {
+      expect(
+        refundStatusFor([
+          { soldQuantity: "2.000", refundedQuantity, refundedAmount: "4.00" },
+        ]),
+      ).toBe(expected);
+    },
+  );
 
   it("is partial when part of the order came back", () => {
     expect(

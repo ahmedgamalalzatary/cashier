@@ -132,10 +132,53 @@ describe("purchase to-cafe transfers", () => {
     expect(detail.body.lines).toEqual([
       expect.objectContaining({
         itemId: fixture.itemId,
+        itemCode: expect.any(Number),
         stockQuantity: "50.000",
         transferredToCafeQuantity: "20.000",
       }),
     ]);
+    const list = await request(app()).get("/api/purchases").set(authorization);
+    expect(list.body[0]).toMatchObject({
+      id: created.body.id,
+      hasStockToTransfer: true,
+    });
+  });
+
+  it("stops offering a transfer once the invoice is fully sent to the cafe", async () => {
+    const fixture = await createPurchaseFixture();
+    const created = await request(app())
+      .post("/api/purchases")
+      .set(authorization)
+      .send({
+        clientRequestId: crypto.randomUUID(),
+        supplierId: fixture.supplierId,
+        purchasedAt: "2026-07-20",
+        paidAmount: 0,
+        lines: [
+          {
+            itemId: fixture.itemId,
+            quantity: 1,
+            unitMode: "stock",
+            unitPrice: 10,
+          },
+        ],
+      });
+    expect(created.status).toBe(201);
+
+    const transferred = await request(app())
+      .post("/api/transfers/direct")
+      .set(authorization)
+      .send({
+        purchaseInvoiceId: created.body.id,
+        lines: [{ itemId: fixture.itemId, quantity: 1 }],
+      });
+    expect(transferred.status).toBe(201);
+
+    const list = await request(app()).get("/api/purchases").set(authorization);
+    expect(list.body[0]).toMatchObject({
+      id: created.body.id,
+      hasStockToTransfer: false,
+    });
   });
 
   it("reports no transferred quantity for an invoice that stayed whole", async () => {

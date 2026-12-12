@@ -120,6 +120,7 @@ describe("purchase invoices", () => {
       expect.objectContaining({
         itemId: fixture.itemId,
         itemName: "بن",
+        itemCode: expect.any(Number),
         quantity: "10.000",
         unitMode: "stock",
         unitName: "كجم",

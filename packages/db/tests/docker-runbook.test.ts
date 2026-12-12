@@ -16,13 +16,18 @@ import { describe, expect, it } from "vitest";
  * written.
  */
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
-const runbook = fs.readFileSync(path.join(repoRoot, "docs/docker.md"), "utf8");
+const runbookPath = path.join(repoRoot, "docs/docker.md");
+const runbook = fs
+  .readFileSync(runbookPath, "utf8")
+  // A Windows checkout may hold CRLF; the fences are written with LF.
+  .replace(/\r\n/g, "\n");
 
 const directories: string[] = [];
 
-/** Every bash fence in the runbook, in order. */
-function blocks(): string[] {
-  return [...runbook.matchAll(/```bash\n([\s\S]*?)```/g)].map(
+/** Every bash fence in the runbook, in order, from either checkout style. */
+function blocks(text: string = runbook): string[] {
+  const source = text.replace(/\r\n/g, "\n");
+  return [...source.matchAll(/```bash\n([\s\S]*?)```/g)].map(
     (match) => match[1],
   );
 }
@@ -221,6 +226,34 @@ function clean() {
 describe.skipIf(!interpreter)("the restore procedure as written", () => {
   it("is made of bash blocks", () => {
     expect(blocks().length).toBeGreaterThan(10);
+  });
+
+  it("reads the same blocks from a CRLF checkout", () => {
+    const crlf = fs
+      .readFileSync(runbookPath, "utf8")
+      .replace(/\r?\n/g, "\r\n");
+
+    expect(blocks(crlf)).toEqual(blocks());
+  });
+
+  it("keeps shell scripts LF-only so they can execute", () => {
+    const directory = path.join(repoRoot, "scripts");
+    const offenders = fs
+      .readdirSync(directory)
+      .filter((name) => name.endsWith(".sh"))
+      .filter((name) =>
+        fs.readFileSync(path.join(directory, name), "utf8").includes("\r"),
+      );
+
+    expect(offenders, "these scripts would fail with a CRLF checkout").toEqual(
+      [],
+    );
+  });
+
+  it("names a missing required section instead of returning nothing", () => {
+    expect(() =>
+      section("**DOES NOT EXIST", "**ALSO MISSING"),
+    ).toThrow(/section not found: \*\*DOES NOT EXIST/);
   });
 
   it("reaches step 2 with a verified safety dump", () => {

@@ -403,6 +403,30 @@ describe("WasteService shift and replay guards", () => {
   });
 });
 
+describe("WasteService external products", () => {
+  it("rejects external-product waste outside the cafe with a 400", async () => {
+    const repo = repoForWaste(txForWaste());
+
+    await expect(
+      new WasteService(repo).create(
+        {
+          ...wasteInput,
+          warehouse: "main",
+          target: {
+            type: "external_product",
+            externalProductId: 17,
+            externalSizeId: null,
+          } as never,
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: "هالك المنتج الخارجي يسجل في مخزن الكافيه فقط",
+    });
+  });
+});
+
 describe("WasteService catalog, list, and get", () => {
   it("combines the three catalog sources", async () => {
     const repo = repoForWaste(txForWaste());
