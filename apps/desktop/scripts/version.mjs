@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { format } from "prettier";
+
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 export async function bumpDesktopVersion(directory, bump) {
   if (!["patch", "minor", "major"].includes(bump)) {
@@ -64,8 +65,8 @@ export async function bumpDesktopVersion(directory, bump) {
   );
   if (!found) throw new Error("Desktop package is missing from Cargo.lock.");
   const updated = [
-    await format(JSON.stringify(pkg), { parser: "json" }),
-    await format(JSON.stringify(config), { parser: "json" }),
+    json(pkg),
+    json(config),
     manifest,
     lock,
   ];

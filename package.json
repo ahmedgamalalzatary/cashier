@@ -10,7 +10,7 @@
     "dev:api": "pnpm --filter @cashier/api dev",
     "dev:desktop": "turbo run dev:desktop --filter=@cashier/desktop --concurrency=1",
     "build:desktop": "turbo run build:desktop --filter=@cashier/desktop --concurrency=1",
-    "lint:desktop": "turbo run format:check lint --filter=@cashier/desktop --concurrency=1",
+    "lint:desktop": "turbo run lint --filter=@cashier/desktop --concurrency=1",
     "typecheck:desktop": "turbo run typecheck --filter=@cashier/desktop --concurrency=1",
     "test:desktop": "turbo run test --filter=@cashier/desktop --concurrency=1",
     "smoke:desktop": "turbo run smoke:desktop --filter=@cashier/desktop --concurrency=1",
@@ -20,12 +20,9 @@
     "build": "turbo run build",
     "test": "turbo run test",
     "lint": "turbo run lint",
-    "typecheck": "turbo run typecheck",
-    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md,css}\""
+    "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "prettier": "^3.5.3",
     "turbo": "^2.5.3"
   },
   "engines": {

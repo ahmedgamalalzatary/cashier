@@ -26,9 +26,6 @@
       "dependsOn": ["prepare:desktop"],
       "cache": false
     },
-    "@cashier/desktop#format:check": {
-      "cache": false
-    },
     "@cashier/desktop#prepare:desktop": {
       "dependsOn": ["@cashier/api#build"],
       "cache": false,

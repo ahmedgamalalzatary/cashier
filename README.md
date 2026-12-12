@@ -57,7 +57,6 @@ cp .env.example .env   # then edit DATABASE_URL, JWT_SECRET and deployment origi
 | `pnpm test`                                    | Run all tests with Vitest (`turbo run test`)                            |
 | `pnpm lint`                                    | Lint all workspaces (`turbo run lint`)                                  |
 | `pnpm typecheck`                               | TypeScript and Rust checks across workspaces (`turbo run typecheck`)    |
-| `pnpm format`                                  | Prettier write                                                          |
 
 ### Database (run in `packages/db`)
 
