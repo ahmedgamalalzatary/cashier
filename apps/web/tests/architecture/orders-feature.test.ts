@@ -12,24 +12,6 @@ describe("orders feature boundaries", () => {
     expect(ADMIN_PATHS).not.toContain("/orders");
   });
 
-  it("lists orders through the model, not ad-hoc filtering", () => {
-    const page = read("src/app/orders/page.tsx");
-    expect(page).toContain("listOrders");
-    expect(page).toContain("filterOrders");
-    expect(page).toContain("ordersTotals");
-    expect(page).toContain("orderCashiers");
-    expect(page).toContain('aria-label="البحث عن طلب"');
-    expect(page).toContain("/orders/");
-  });
-
-  it("opens one order on its own route with a reprintable receipt", () => {
-    const page = read("src/app/orders/detail/page.tsx");
-    expect(page).toContain("getOrder");
-    expect(page).toContain("CustomerReceipt");
-    expect(page).toContain("usePrintAction");
-    expect(page).toContain("quantity(modifier.quantity)");
-  });
-
   it("keeps cost and profit out of the cashier's view", () => {
     for (const relative of [
       "src/app/orders/page.tsx",

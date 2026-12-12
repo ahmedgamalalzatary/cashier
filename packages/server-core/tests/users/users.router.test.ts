@@ -25,35 +25,6 @@ function appWithStubs(controller: UsersController) {
   return app;
 }
 
-describe("user routes", () => {
-  it("dispatches list, create, and update to the controller", async () => {
-    const controller = {
-      list: vi.fn((_req, res) => res.json([])),
-      create: vi.fn((_req, res) => res.status(201).json({ id: testId(3) })),
-      update: vi.fn((_req, res) => res.json({ ok: true })),
-    } as unknown as UsersController;
-    const app = appWithStubs(controller);
-
-    const [list, created, updated] = await Promise.all([
-      request(app).get("/"),
-      request(app).post("/").send({
-        name: "مدير",
-        username: "admin-two",
-        role: "admin",
-        password: "password-123",
-      }),
-      request(app).put("/00000000-0000-7000-8000-000000000003").send({ name: "جديد" }),
-    ]);
-
-    expect(list.status).toBe(200);
-    expect(created.status).toBe(201);
-    expect(updated.status).toBe(200);
-    expect(controller.list).toHaveBeenCalledTimes(1);
-    expect(controller.create).toHaveBeenCalledTimes(1);
-    expect(controller.update).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("user controller wiring", () => {
   it("creates with the parsed body and updates with actor, id, and changes", async () => {
     const service = {

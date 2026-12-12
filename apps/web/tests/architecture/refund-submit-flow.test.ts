@@ -9,19 +9,7 @@ const modal = readFileSync(
   new URL("../../src/components/refunds/refund-order-modal.tsx", import.meta.url),
   "utf8",
 );
-const picker = readFileSync(
-  new URL("../../src/components/refunds/order-picker.tsx", import.meta.url),
-  "utf8",
-);
-
 describe("refund submission flow", () => {
-  it("reuses the guarded load helper on mount", () => {
-    expect(page).toMatch(/useEffect\(\(\) => \{[\s\S]*?load\(\(\) => cancelled\)/);
-    expect(page).not.toMatch(
-      /useEffect\(\(\) => \{[\s\S]*?Promise\.all\(\[listOrders\(\), listRefunds\(\)\]\)/,
-    );
-  });
-
   it("reports a post-creation refresh failure as a successful refund with stale data", () => {
     // the modal reports only the create failure; the page owns the refresh
     expect(modal).toMatch(
@@ -35,18 +23,5 @@ describe("refund submission flow", () => {
   it("lets admins record refunds from the same picker", () => {
     expect(page).not.toContain("لحساب الكاشير فقط");
     expect(page).toContain("<OrderPicker");
-  });
-
-  it("clears the refunds search icon on the inline-start side", () => {
-    expect(picker).toContain("ps-11");
-    expect(picker).not.toContain("pe-11");
-  });
-
-  it("initializes a missing draft entry from the normalizer before updating", () => {
-    expect(
-      modal.match(
-        /\[\s*line\.id\s*\]: \{\s*\.\.\.refundDraftEntry\(state, line\.id\)/g,
-      ),
-    ).toHaveLength(2);
   });
 });

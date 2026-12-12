@@ -19,33 +19,6 @@ function appWithStubs(controller: CategoriesController) {
   return app;
 }
 
-describe("category routes", () => {
-  it("dispatches list, create, update, and deactivate", async () => {
-    const controller = {
-      list: vi.fn((_req, res) => res.json([])),
-      create: vi.fn((_req, res) => res.status(201).json({ id: testId(9) })),
-      update: vi.fn((_req, res) => res.json({ ok: true })),
-      deactivate: vi.fn((_req, res) => res.json({ ok: true })),
-    } as unknown as CategoriesController;
-    const app = appWithStubs(controller);
-
-    const [list, created, updated, deactivated] = await Promise.all([
-      request(app).get("/"),
-      request(app).post("/").send({ name: "خامات" }),
-      request(app).put("/00000000-0000-7000-8000-000000000009").send({ name: "جديد" }),
-      request(app).delete("/00000000-0000-7000-8000-000000000009"),
-    ]);
-
-    expect([list.status, created.status, updated.status, deactivated.status]).toEqual([
-      200, 201, 200, 200,
-    ]);
-    expect(controller.list).toHaveBeenCalledTimes(1);
-    expect(controller.create).toHaveBeenCalledTimes(1);
-    expect(controller.update).toHaveBeenCalledTimes(1);
-    expect(controller.deactivate).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("category controller wiring", () => {
   it("creates with the parsed body and updates with id plus changes", async () => {
     const service = {

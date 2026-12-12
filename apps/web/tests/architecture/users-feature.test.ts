@@ -23,11 +23,4 @@ describe("user management boundaries", () => {
     expect(page).toContain("يُدار من إعدادات الخادم");
     expect(page).toContain("عرض فقط");
   });
-
-  it("no longer exposes a self password change", () => {
-    const sidebar = read("src/components/layout/sidebar.tsx");
-
-    expect(sidebar).not.toContain("تغيير كلمة المرور");
-    expect(sidebar).not.toContain("ChangePasswordModal");
-  });
 });

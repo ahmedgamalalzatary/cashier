@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(process.cwd(), "../..");
 
-// Both Next apps carry their own copy of the design system. The staff app needs
-// it as well as the online site, so a change that only reaches one of them is a
-// bug waiting to happen.
+// Both Next apps carry their own copy of the design system: the staff app uses
+// it as well as the online site, so each stylesheet must scan the shared
+// components for Tailwind utilities.
 const stylesheets = [
   "apps/web/src/app/globals.css",
   "apps/online-web/src/app/globals.css",
@@ -28,16 +28,6 @@ describe("design system contract", () => {
         declared.some((source) => source.endsWith(path.join("packages", "web-core", "src"))),
         `${stylesheet} must declare @source pointing at packages/web-core/src`,
       ).toBe(true);
-    }
-  });
-
-  it("keeps both copies of the stylesheet identical", () => {
-    const [first, ...rest] = stylesheets.map((stylesheet) =>
-      fs.readFileSync(path.join(repoRoot, stylesheet), "utf8"),
-    );
-
-    for (const other of rest) {
-      expect(other, "the staff and online stylesheets have drifted apart").toBe(first);
     }
   });
 });

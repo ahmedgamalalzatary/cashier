@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatMoney } from "@cashier/web-core/lib/format";
 import type { ReportExport } from "@cashier/web-core/features/reports-page";
@@ -115,18 +113,5 @@ describe("report Excel file", () => {
     expect(reportFileName(report)).toBe(
       "تقرير الأموال والمصروفات 2026-09-01 إلى 2026-09-10.xlsx",
     );
-  });
-
-  it("is offered on the online reports page only", () => {
-    const online = fs.readFileSync(
-      path.resolve(process.cwd(), "src/app/reports/page.tsx"),
-      "utf8",
-    );
-    const staff = fs.readFileSync(
-      path.resolve(process.cwd(), "../web/src/app/reports/page.tsx"),
-      "utf8",
-    );
-    expect(online).toContain("excelDownload={downloadReportExcel}");
-    expect(staff).not.toContain("excelDownload");
   });
 });

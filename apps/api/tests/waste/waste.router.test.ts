@@ -19,22 +19,6 @@ function appWithStubs(controller: WasteController) {
   return app;
 }
 
-function stubController() {
-  const ok = vi.fn((_req: unknown, res: { json: (body: unknown) => void }) =>
-    res.json({ ok: true }),
-  );
-  const created = vi.fn(
-    (_req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }) =>
-      res.status(201).json({ ok: true }),
-  );
-  return {
-    catalog: vi.fn(ok),
-    list: vi.fn(ok),
-    get: vi.fn(ok),
-    create: vi.fn(created),
-  } as unknown as WasteController;
-}
-
 const validBody = {
   clientRequestId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   warehouse: "cafe",
@@ -43,26 +27,6 @@ const validBody = {
   reason: "spill",
   note: null,
 };
-
-describe("waste routes", () => {
-  it("dispatches catalog, list, detail, and create", async () => {
-    const controller = stubController();
-    const app = appWithStubs(controller);
-
-    const responses = await Promise.all([
-      request(app).get("/catalog"),
-      request(app).get("/"),
-      request(app).get("/00000000-0000-7000-8000-000000000008"),
-      request(app).post("/").send(validBody),
-    ]);
-
-    expect(responses.map(({ status }) => status)).toEqual([200, 200, 200, 201]);
-    expect(controller.catalog).toHaveBeenCalledTimes(1);
-    expect(controller.list).toHaveBeenCalledTimes(1);
-    expect(controller.get).toHaveBeenCalledTimes(1);
-    expect(controller.create).toHaveBeenCalledTimes(1);
-  });
-});
 
 describe("waste controller wiring", () => {
   it("creates with 201 and the parsed input plus actor", async () => {

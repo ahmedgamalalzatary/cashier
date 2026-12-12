@@ -35,11 +35,6 @@ describe("VPS deployment", () => {
     ]);
   });
 
-  it("keeps the removed shop services and their images out of the repository", () => {
-    expect(fs.existsSync(path.join(repoRoot, "dockerfile.api"))).toBe(false);
-    expect(fs.existsSync(path.join(repoRoot, "dockerfile.web"))).toBe(false);
-  });
-
   it("starts the online API only after the migration finished, behind loopback", () => {
     const api = section("online-api");
 

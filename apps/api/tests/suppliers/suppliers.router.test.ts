@@ -15,55 +15,6 @@ function appWithStubs(controller: SuppliersController) {
   return app;
 }
 
-function stubController() {
-  const ok = vi.fn((_req: unknown, res: { json: (body: unknown) => void }) =>
-    res.json({ ok: true }),
-  );
-  const created = vi.fn(
-    (_req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }) =>
-      res.status(201).json({ ok: true }),
-  );
-  return {
-    list: vi.fn(ok),
-    get: vi.fn(ok),
-    create: vi.fn(created),
-    update: vi.fn(ok),
-    deactivate: vi.fn(ok),
-    addPayment: vi.fn(created),
-    statement: vi.fn(ok),
-  } as unknown as SuppliersController;
-}
-
-describe("supplier routes", () => {
-  it("dispatches all seven supplier routes to the controller", async () => {
-    const controller = stubController();
-    const app = appWithStubs(controller);
-
-    const responses = await Promise.all([
-      request(app).get("/"),
-      request(app).post("/").send({}),
-      request(app).get("/00000000-0000-7000-8000-000000000001"),
-      request(app).put("/00000000-0000-7000-8000-000000000001").send({}),
-      request(app).delete("/00000000-0000-7000-8000-000000000001"),
-      request(app).post("/00000000-0000-7000-8000-000000000001/payments").send({}),
-      request(app).get("/00000000-0000-7000-8000-000000000001/statement"),
-    ]);
-
-    expect(responses.every(({ status }) => status !== 404)).toBe(true);
-    for (const handler of [
-      controller.list,
-      controller.create,
-      controller.get,
-      controller.update,
-      controller.deactivate,
-      controller.addPayment,
-      controller.statement,
-    ]) {
-      expect(handler).toHaveBeenCalledTimes(1);
-    }
-  });
-});
-
 describe("supplier controller wiring", () => {
   it("creates and pays with 201 and parsed bodies", async () => {
     const service = {

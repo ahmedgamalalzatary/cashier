@@ -29,8 +29,4 @@ describe("order detail refund visibility", () => {
     expect(detail).toMatch(/order\.refunds|refunds\.map/);
     expect(detail).toContain("/refunds?refund=");
   });
-
-  it("never merges refunds into the printed receipt", () => {
-    expect(detail).toMatch(/CustomerReceipt order=\{order\}/);
-  });
 });

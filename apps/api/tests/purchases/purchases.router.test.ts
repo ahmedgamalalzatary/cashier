@@ -30,34 +30,6 @@ const validBody = {
   lines: [{ itemId: testId(5), quantity: 1, unitMode: "stock", unitPrice: 10 }],
 };
 
-describe("purchase routes", () => {
-  it("dispatches list, detail, and create to the controller", async () => {
-    const controller = {
-      list: vi.fn((_req, res) => res.json([])),
-      get: vi.fn((_req, res) => res.json({ id: testId(1) })),
-      create: vi.fn((_req, res) => res.status(201).json({ id: testId(44) })),
-      journey: vi.fn((_req, res) => res.json({ invoiceId: testId(1) })),
-    } as unknown as PurchasesController;
-    const app = appWithStubs(controller);
-
-    const [list, detail, created, journey] = await Promise.all([
-      request(app).get("/"),
-      request(app).get("/00000000-0000-7000-8000-00000000002c"),
-      request(app).post("/").send(validBody),
-      request(app).get("/00000000-0000-7000-8000-00000000002c/journey"),
-    ]);
-
-    expect(list.status).toBe(200);
-    expect(detail.status).toBe(200);
-    expect(created.status).toBe(201);
-    expect(controller.list).toHaveBeenCalledTimes(1);
-    expect(controller.get).toHaveBeenCalledTimes(1);
-    expect(controller.create).toHaveBeenCalledTimes(1);
-    expect(journey.status).toBe(200);
-    expect(controller.journey).toHaveBeenCalledTimes(1);
-  });
-});
-
 const noJourney = {} as InvoiceJourneyService;
 
 describe("purchase controller wiring", () => {

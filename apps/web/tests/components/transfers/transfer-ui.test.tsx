@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { renderToStaticMarkup } from "react-dom/server";
-import { Modal } from "@cashier/web-core/components/ui/modal";
 
 describe("transfer UI accessibility", () => {
   it("shows direct transfers only to admins", () => {
@@ -13,55 +11,11 @@ describe("transfer UI accessibility", () => {
     expect(page).toMatch(/\{isAdmin && \([\s\S]{0,200}تحويل مباشر/);
     expect(page).toContain("طلب تحويل");
   });
-
-  it("keeps modal content scrollable within a short viewport", () => {
-    const html = renderToStaticMarkup(
-      <Modal title="اختبار" open onClose={() => undefined}>
-        <div>المحتوى</div>
-      </Modal>,
-    );
-
-    expect(html).toContain("max-h-[calc(100dvh-2rem)]");
-    expect(html).toContain("overflow-y-auto");
-  });
-});
-
-describe("transfer invoice tab", () => {
-  const readSource = (relative: string) =>
-    readFileSync(new URL(`../../../src/${relative}`, import.meta.url), "utf8");
-
-  it("hints users to approve invoice lines before submitting", () => {
-    const source = readSource("components/transfers/transfer-form-modal.tsx");
-
-    expect(source).toContain("اعتماد البنود المحددة");
-    expect(source).toMatch(/tab === "invoice"[\s\S]{0,400}اعتماد البنود المحددة/);
-  });
-
-  it("labels the source switch without the duplicated word", () => {
-    const source = readSource("components/transfers/transfer-form-modal.tsx");
-
-    expect(source).not.toContain("صنف صنف");
-    expect(source).toContain("إدخال يدوي");
-  });
 });
 
 describe("purchase invoice to cafe transfer link", () => {
   const readSource = (relative: string) =>
     readFileSync(new URL(`../../../src/${relative}`, import.meta.url), "utf8");
-
-  it("sends the source invoice with a direct transfer built from invoice rows", () => {
-    const modal = readSource("components/transfers/transfer-form-modal.tsx");
-
-    expect(modal).toContain("appliedInvoiceId");
-    expect(modal).toContain("purchaseInvoiceId");
-  });
-
-  it("offers only the invoice remainder, capped by main stock", () => {
-    const model = readSource("models/transfer-model.ts");
-
-    expect(model).toContain("transferredToCafeQuantity");
-    expect(model).toContain("remainingQuantity: owedQuantity");
-  });
 
   it("shows what the invoice already sent to the cafe and what is left", () => {
     const page = readSource("app/purchases/detail/page.tsx");

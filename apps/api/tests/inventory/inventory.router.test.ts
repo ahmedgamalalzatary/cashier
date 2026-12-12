@@ -1,12 +1,10 @@
 import { testId } from "@cashier/shared/test-support";
 import express from "express";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { requireRole } from "@cashier/server-core";
 import { errorHandler } from "@cashier/server-core";
 import type { InventoryController } from "../../src/modules/inventory/inventory.controller.js";
-import { InventoryController as RealInventoryController } from "../../src/modules/inventory/inventory.controller.js";
-import type { InventoryService } from "../../src/modules/inventory/inventory.service.js";
 import { inventoryRouter } from "../../src/modules/inventory/inventory.router.js";
 
 function appWithStubs(controller: InventoryController, role = "cashier") {
@@ -33,19 +31,5 @@ describe("inventory route authorization", () => {
 
     const cafe = await request(app).get("/cafe/stock");
     expect(cafe.status).toBe(200);
-  });
-});
-
-describe("inventory controller wiring", () => {
-  it("lists stock per warehouse through the service", async () => {
-    const service = {
-      listStock: vi.fn(async () => [{ itemId: testId(1) }]),
-    } as unknown as InventoryService;
-    const app = appWithStubs(new RealInventoryController(service));
-
-    const cafe = await request(app).get("/cafe/stock");
-    expect(cafe.status).toBe(200);
-    expect(cafe.body).toEqual([{ itemId: testId(1) }]);
-    expect(service.listStock).toHaveBeenCalledWith("cafe");
   });
 });

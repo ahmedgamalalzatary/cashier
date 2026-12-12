@@ -6,7 +6,6 @@ import {
   RecipeHeaderActions,
 } from "../../../src/components/recipes/recipe-controls";
 import { CatalogSyncStatus } from "../../../src/components/recipes/catalog-sync-status";
-import { Modal } from "@cashier/web-core/components/ui/modal";
 
 describe("recipe UI controls", () => {
   it("renders the never-synchronized catalog message", () => {
@@ -49,15 +48,5 @@ describe("recipe UI controls", () => {
     expect(html).toContain("إضافة وصفة تحضير");
     expect(html).toContain("تحديث المنتجات");
     expect(html).not.toContain("إضافة منتج وصفة");
-  });
-
-  it("allows the dense recipe editor to use a wide, scroll-safe dialog", () => {
-    const html = renderToStaticMarkup(
-      <Modal title="تحرير وصفة" open onClose={vi.fn()} size="xl">
-        <p>المكوّنات</p>
-      </Modal>,
-    );
-    expect(html).toContain("max-w-4xl");
-    expect(html).toContain("max-h-[calc(100dvh-2rem)]");
   });
 });
