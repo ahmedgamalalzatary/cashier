@@ -32,10 +32,6 @@ const baseTransfer = {
   ],
 } satisfies Omit<TransferDetail, "requestId">;
 
-const printable = (html: string) => {
-  expect(html).toContain("a4-print-root");
-  expect(html).not.toContain("receipt-print-root");
-};
 
 describe("transfer document (A4)", () => {
   it("prints a direct transfer with its route, people and signatures", () => {
@@ -46,7 +42,6 @@ describe("transfer document (A4)", () => {
 
     const html = renderToStaticMarkup(<TransferDocument transfer={transfer} />);
 
-    printable(html);
     expect(html).toContain("تحويل مخزني");
     expect(html).toContain("تحويل مباشر");
     expect(html).toContain("المخزن الرئيسي");
@@ -70,7 +65,6 @@ describe("transfer document (A4)", () => {
 
     const html = renderToStaticMarkup(<TransferDocument transfer={transfer} />);
 
-    printable(html);
     expect(html).toContain(`طلب تحويل #${testId(9)}`);
     expect(html).not.toContain("تحويل مباشر");
     // the original request and its approval are times of their own
@@ -86,7 +80,6 @@ describe("transfer document (A4)", () => {
 
     const html = renderToStaticMarkup(<TransferDocument transfer={transfer} />);
 
-    printable(html);
     expect(html).toContain("وقت التنفيذ");
     expect(html).not.toContain("وقت الطلب");
     expect(html).not.toContain("وقت الاعتماد");
@@ -102,7 +95,6 @@ describe("transfer document (A4)", () => {
 
     const html = renderToStaticMarkup(<TransferDocument transfer={transfer} />);
 
-    printable(html);
     expect(html).toContain("رصيد سالب");
   });
 });

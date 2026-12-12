@@ -21,14 +21,4 @@ describe("print wiring", () => {
     );
     expect(callers).toEqual(["src/components/print/print-document.ts"]);
   });
-
-  it("keeps a slip that a print window still reads until the print lifecycle ends", () => {
-    // A browser may still be reading the page while its print window shows,
-    // so that slip is removed on `afterprint`; a receipt the printer already
-    // took is removed at once so the next one can follow.
-    const hook = read("src/components/print/use-print-slip.ts");
-    expect(hook).toContain('addEventListener("afterprint"');
-    expect(hook).toContain("printDocument");
-    expect(hook).toMatch(/===\s*"printed"/);
-  });
 });

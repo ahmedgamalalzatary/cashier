@@ -91,4 +91,21 @@ describe("cashier shift actions", () => {
       "ستُغلق ورديتك تلقائياً",
     );
   });
+
+  it("stays silent for a young shift", () => {
+    render(
+      <CashierShiftControls
+        current={shiftFixture({ workedMinutes: 60 })}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("stays silent with no open shift", () => {
+    render(<CashierShiftControls current={null} onChanged={vi.fn()} />);
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

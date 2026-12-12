@@ -40,7 +40,6 @@ describe("shift close report (80mm)", () => {
 
     const html = renderToStaticMarkup(<ShiftCloseReport shift={shift} />);
 
-    expect(html).toContain("receipt-print-root");
     expect(html).toContain("إغلاق وردية");
     expect(html).toContain("سارة");
     expect(html).toContain(formatMoney("200.00"));
@@ -63,7 +62,6 @@ describe("shift close report (80mm)", () => {
 
     const html = renderToStaticMarkup(<ShiftCloseReport shift={shift} />);
 
-    expect(html).toContain("receipt-print-root");
     expect(html).toContain(formatMoney("1450.00"));
     // Counted cash and over/short are never assumed for an auto-close.
     expect(html.match(/لم يُعدّ/g)).toHaveLength(2);

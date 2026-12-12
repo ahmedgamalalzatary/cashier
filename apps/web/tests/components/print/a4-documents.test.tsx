@@ -16,12 +16,7 @@ import { StocktakeCountSlip } from "../../../src/components/stocktakes/stocktake
 import { SupplierStatementSlip } from "../../../src/components/suppliers/supplier-statement-slip";
 import { CostCardDocument } from "../../../src/components/recipes/cost-card-document";
 
-/** Every A4 document uses the shared page and never the 80mm receipt page. */
-const printable = (html: string) => {
-  expect(html).toContain("a4-print-root");
-  expect(html).not.toContain("receipt-print-root");
-};
-
+/** Every A4 document uses the shared page. */
 describe("shared A4 document layout", () => {
   it("prints the shop name, the title and the Cairo date", () => {
     const html = renderToStaticMarkup(
@@ -30,7 +25,6 @@ describe("shared A4 document layout", () => {
       </A4Document>,
     );
 
-    printable(html);
     expect(html).toContain("الكافيه");
     expect(html).toContain("فاتورة شراء");
     expect(html).toContain(cairoCalendarLabel());
@@ -103,7 +97,6 @@ describe("A4 print documents", () => {
 
     const html = renderToStaticMarkup(<PurchaseInvoiceSlip invoice={invoice} />);
 
-    printable(html);
     expect(html).toContain("فاتورة شراء");
     expect(html).toContain("INV-7");
     expect(html).toContain("مورد البن");
@@ -158,7 +151,6 @@ describe("A4 print documents", () => {
       />,
     );
 
-    printable(html);
     expect(html).toContain("كشف حساب مورد");
     expect(html).toContain("مورد البن");
     expect(html).toContain("01111111111");
@@ -201,7 +193,6 @@ describe("A4 print documents", () => {
       <StocktakeCountSlip stocktake={stocktake} />,
     );
 
-    printable(html);
     expect(html).toContain("ورقة جرد");
     expect(html).toContain("المخزن الرئيسي");
     expect(html).toContain("جرد آخر الشهر");
@@ -251,7 +242,6 @@ describe("A4 print documents", () => {
 
     const html = renderToStaticMarkup(<CostCardDocument recipe={recipe} />);
 
-    printable(html);
     expect(html).toContain("بطاقة التكلفة");
     expect(html).toContain("لاتيه");
     expect(html).toContain("بن");

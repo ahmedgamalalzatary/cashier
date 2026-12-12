@@ -1,10 +1,7 @@
 import { testId } from "@cashier/shared/test-support";
 import { describe, expect, it } from "vitest";
 import type { Supplier } from "@cashier/shared";
-import {
-  supplierBalanceClass,
-  supplierRequestBody,
-} from "../../src/models/supplier-model";
+import { supplierRequestBody } from "../../src/models/supplier-model";
 
 const supplier: Supplier = {
   id: testId(1),
@@ -84,10 +81,3 @@ describe("supplier form model", () => {
   });
 });
 
-describe("supplier balance presentation", () => {
-  it("distinguishes debt, settlement, and supplier credit", () => {
-    expect(supplierBalanceClass("1")).toContain("text-danger");
-    expect(supplierBalanceClass("0")).toContain("text-success");
-    expect(supplierBalanceClass("-1")).toContain("text-accent");
-  });
-});

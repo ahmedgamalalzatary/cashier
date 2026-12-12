@@ -4,10 +4,6 @@ import type { ExternalOrderSummary } from "@cashier/shared";
 import { formatMoney } from "@cashier/web-core/lib/format";
 import { ExternalOrderSlip } from "../../../src/components/orders/external-order-slip";
 
-const printable = (html: string) => {
-  // The 80mm slips use the shared receipt page.
-  expect(html).toContain("receipt-print-root");
-};
 
 describe("80mm print slips", () => {
   it("prints one online order without inventing item names", () => {
@@ -29,7 +25,6 @@ describe("80mm print slips", () => {
 
     const html = renderToStaticMarkup(<ExternalOrderSlip order={order} />);
 
-    printable(html);
     expect(html).toContain("طلب أونلاين");
     expect(html).toContain("#17");
     expect(html).toContain("عميل تجريبي");

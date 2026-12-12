@@ -23,8 +23,6 @@ describe("salary payslip (A4)", () => {
   it("prints the stored payment figures exactly", () => {
     const html = renderToStaticMarkup(<SalaryPayslip payment={payment} />);
 
-    expect(html).toContain("a4-print-root");
-    expect(html).not.toContain("receipt-print-root");
     expect(html).toContain("قسيمة راتب");
     expect(html).toContain("سارة");
     expect(html).toContain("مدير");

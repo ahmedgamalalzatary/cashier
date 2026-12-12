@@ -25,8 +25,8 @@ const overLong = "ا".repeat(37);
 describe("setting a cashier password", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(resetCashierPassword).mockResolvedValue(undefined);
-    vi.mocked(grantCashierAccess).mockResolvedValue(undefined);
+    vi.mocked(resetCashierPassword).mockResolvedValue({ ok: true });
+    vi.mocked(grantCashierAccess).mockResolvedValue({ userId: employee.id });
   });
 
   it("still sets a password inside the limit", async () => {
