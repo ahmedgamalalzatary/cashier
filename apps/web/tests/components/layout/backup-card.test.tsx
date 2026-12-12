@@ -1,37 +1,41 @@
-import type { ReactElement, ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
-import { BackupCardView } from "../../../src/components/layout/backup-card";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  renderWithProviders,
+  seedSession,
+  testAdmin,
+} from "@cashier/web-core/test-support";
+import {
+  BackupCard,
+  BackupCardView,
+} from "../../../src/components/layout/backup-card";
 
-type Node = ReactElement<{
-  children?: ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-}>;
+const service = vi.hoisted(() => ({
+  readBackupStatus: vi.fn(),
+  uploadNow: vi.fn(),
+  resendEverything: vi.fn(),
+}));
 
-function text(node: ReactNode): string {
-  if (node === null || node === undefined || typeof node === "boolean")
-    return "";
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join("");
-  return text((node as Node).props.children);
-}
-function button(node: ReactNode): Node | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  if (Array.isArray(node)) return node.map(button).find(Boolean);
-  const element = node as Node;
-  if (element.type === "button") return element;
-  return button(element.props.children);
-}
+vi.mock("@/services/backup-service", () => ({
+  DATA_CHANGED_EVENT: "cashier:data-changed",
+  readBackupStatus: service.readBackupStatus,
+  uploadNow: service.uploadNow,
+  resendEverything: service.resendEverything,
+}));
 
-function buttons(node: ReactNode): Node[] {
-  if (!node || typeof node !== "object") return [];
-  if (Array.isArray(node)) return node.flatMap(buttons);
-  const element = node as Node;
-  return [
-    ...(element.type === "button" ? [element] : []),
-    ...buttons(element.props.children),
-  ];
-}
+// The auth and branch providers request these as they mount; the bar only
+// needs the shell to render.
+vi.mock("@cashier/web-core/services/auth-service", () => ({
+  login: vi.fn(),
+  logout: vi.fn(async () => undefined),
+  currentUser: vi.fn(async () => {
+    throw new Error("currentUser is not stubbed");
+  }),
+}));
+vi.mock("@cashier/web-core/services/branches-service", () => ({
+  listBranches: vi.fn(async () => []),
+}));
 
 const status = {
   lastSuccessAt: "2026-10-09T10:00:00.000Z",
@@ -40,165 +44,263 @@ const status = {
   pending: 0,
 };
 
+function view(overrides: Partial<Parameters<typeof BackupCardView>[0]> = {}) {
+  return {
+    status,
+    uploading: false,
+    onUploadNow: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("backup card", () => {
   it("says when the last backup succeeded", () => {
-    const card = BackupCardView({
-      status,
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("تم آخر رفع");
+    render(<BackupCardView {...view()} />);
+    expect(
+      screen.getByText(/تم آخر رفع للنسخة الاحتياطية/),
+    ).toBeInTheDocument();
   });
 
   it("says so plainly when no backup has succeeded yet", () => {
-    const card = BackupCardView({
-      status: { ...status, lastSuccessAt: null },
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("لم يتم");
+    render(
+      <BackupCardView
+        {...view({ status: { ...status, lastSuccessAt: null } })}
+      />,
+    );
+    expect(
+      screen.getByText("لم يتم رفع نسخة احتياطية بعد"),
+    ).toBeInTheDocument();
   });
 
   it("shows how much is still waiting", () => {
-    const card = BackupCardView({
-      status: { ...status, pending: 12 },
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("12");
-  });
-
-  it("starts an upload on request", () => {
-    const onUploadNow = vi.fn();
-    const card = BackupCardView({ status, uploading: false, onUploadNow });
-    const action = button(card)!;
-
-    expect(text(action)).toContain("رفع الآن");
-    action.props.onClick!();
-    expect(onUploadNow).toHaveBeenCalledOnce();
-  });
-
-  it("cannot be pressed again while an upload is running", () => {
-    const card = BackupCardView({
-      status,
-      uploading: true,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(button(card)!.props.disabled).toBe(true);
-    expect(text(card)).toContain("جارٍ");
-  });
-
-  it("reports a failed backup without hiding the button", () => {
-    const card = BackupCardView({
-      status: { ...status, lastError: "تعذر الاتصال بالموقع" },
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("تعذر الاتصال بالموقع");
-    expect(button(card)!.props.disabled).toBe(false);
+    render(
+      <BackupCardView {...view({ status: { ...status, pending: 12 } })} />,
+    );
+    expect(screen.getByText("12 تغيير بانتظار الرفع")).toBeInTheDocument();
   });
 
   it("shows the last automatic check time in addition to the last upload", () => {
-    const card = BackupCardView({
-      status: {
-        ...status,
-        lastAttemptAt: "2026-10-09T11:30:00.000Z",
-        lastSuccessAt: "2026-10-09T10:00:00.000Z",
-      },
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("تم آخر رفع");
-    expect(text(card)).toContain("آخر فحص تلقائي");
+    render(
+      <BackupCardView
+        {...view({
+          status: { ...status, lastAttemptAt: "2026-10-09T11:30:00.000Z" },
+        })}
+      />,
+    );
+    expect(screen.getByText(/^آخر فحص تلقائي /)).toBeInTheDocument();
+    expect(screen.queryByText("آخر فحص تلقائي لم يُسجَّل بعد")).toBeNull();
   });
 
   it("handles a missing last automatic check without crashing", () => {
-    const card = BackupCardView({
-      status: { ...status, lastAttemptAt: null },
-      uploading: false,
-      onUploadNow: vi.fn(),
-    });
-
-    expect(text(card)).toContain("آخر فحص تلقائي");
+    render(<BackupCardView {...view()} />);
+    expect(
+      screen.getByText("آخر فحص تلقائي لم يُسجَّل بعد"),
+    ).toBeInTheDocument();
   });
-});
 
-describe("resend everything control", () => {
-  it("is offered so an admin can rebuild the whole backup", () => {
-    const card = BackupCardView({
-      status,
-      uploading: false,
-      onUploadNow: vi.fn(),
-      onResendAll: vi.fn(),
-    });
+  it("starts an upload on request", async () => {
+    const user = userEvent.setup();
+    const onUploadNow = vi.fn();
+    render(<BackupCardView {...view({ onUploadNow })} />);
 
-    const resend = buttons(card).find((node) =>
-      text(node).includes("إعادة الإرسال"),
+    await user.click(screen.getByRole("button", { name: /رفع الآن/ }));
+    expect(onUploadNow).toHaveBeenCalledOnce();
+  });
+
+  it("cannot be pressed again while an upload is running", async () => {
+    const user = userEvent.setup();
+    const onUploadNow = vi.fn();
+    render(<BackupCardView {...view({ uploading: true, onUploadNow })} />);
+
+    const button = screen.getByRole("button", { name: /جارٍ الرفع/ });
+    expect(button).toBeDisabled();
+    await user.click(button);
+    expect(onUploadNow).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed backup without hiding the button", () => {
+    render(
+      <BackupCardView
+        {...view({
+          status: { ...status, lastError: "تعذر الاتصال بالموقع" },
+        })}
+      />,
     );
-    expect(resend).toBeDefined();
-    resend!.props.onClick!();
+    expect(screen.getByText("تعذر الاتصال بالموقع")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /رفع الآن/ })).toBeEnabled();
   });
 
-  it("asks for confirmation before queueing everything again", () => {
+  it("asks for confirmation before queueing everything again", async () => {
+    const user = userEvent.setup();
     const onResendAll = vi.fn();
-    const card = BackupCardView({
-      status,
-      uploading: false,
-      onUploadNow: vi.fn(),
-      onResendAll,
-      confirm: () => false,
-    });
+    render(<BackupCardView {...view({ onResendAll, confirm: () => false })} />);
 
-    buttons(card)
-      .find((node) => text(node).includes("إعادة الإرسال"))!
-      .props.onClick!();
-
+    await user.click(
+      screen.getByRole("button", { name: "إعادة الإرسال بالكامل" }),
+    );
     expect(onResendAll).not.toHaveBeenCalled();
   });
 
-  it("resends once the admin agrees", () => {
+  it("queues everything again once the admin agrees", async () => {
+    const user = userEvent.setup();
     const onResendAll = vi.fn();
-    const card = BackupCardView({
-      status,
-      uploading: false,
-      onUploadNow: vi.fn(),
-      onResendAll,
-      confirm: () => true,
-    });
+    render(<BackupCardView {...view({ onResendAll, confirm: () => true })} />);
 
-    buttons(card)
-      .find((node) => text(node).includes("إعادة الإرسال"))!
-      .props.onClick!();
-
+    await user.click(
+      screen.getByRole("button", { name: "إعادة الإرسال بالكامل" }),
+    );
     expect(onResendAll).toHaveBeenCalledOnce();
   });
 
-  it("stays locked while a resend is running", () => {
-    const card = BackupCardView({
-      status,
-      uploading: true,
-      onUploadNow: vi.fn(),
-      onResendAll: vi.fn(),
-    });
-
-    for (const node of buttons(card)) expect(node.props.disabled).toBe(true);
+  it("locks both actions while one is running", () => {
+    render(
+      <BackupCardView {...view({ uploading: true, onResendAll: vi.fn() })} />,
+    );
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
   });
 
   it("is hidden when the caller does not offer it", () => {
-    const card = BackupCardView({
-      status,
-      uploading: false,
-      onUploadNow: vi.fn(),
+    render(<BackupCardView {...view()} />);
+    expect(
+      screen.queryByRole("button", { name: "إعادة الإرسال بالكامل" }),
+    ).toBeNull();
+  });
+});
+
+function enterDesktop() {
+  (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ =
+    {};
+}
+
+describe("backup bar", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    seedSession(testAdmin);
+    service.readBackupStatus.mockResolvedValue(status);
+    service.uploadNow.mockResolvedValue({ uploaded: 1, pending: 0 });
+    service.resendEverything.mockResolvedValue({
+      uploaded: 1,
+      pending: 0,
+      queued: 1,
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    delete (window as Window & { __TAURI_INTERNALS__?: unknown })
+      .__TAURI_INTERNALS__;
+  });
+
+  it("renders nothing and asks nothing outside the desktop shell", async () => {
+    const { container } = renderWithProviders(<BackupCard />);
+
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(service.readBackupStatus).not.toHaveBeenCalled();
+  });
+
+  it("shows the bar inside the desktop shell", async () => {
+    enterDesktop();
+    renderWithProviders(<BackupCard />);
 
     expect(
-      buttons(card).some((node) => text(node).includes("إعادة الإرسال")),
-    ).toBe(false);
+      await screen.findByText("لا توجد تغييرات بانتظار الرفع"),
+    ).toBeInTheDocument();
+    expect(service.readBackupStatus).toHaveBeenCalledOnce();
+  });
+
+  it("refreshes on a save, on focus, and every 15 seconds until it unmounts", async () => {
+    enterDesktop();
+    vi.useFakeTimers();
+    // The bar needs no provider; rendering it alone keeps its timers isolated.
+    const { unmount } = render(<BackupCard />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("cashier:data-changed"));
+    });
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(4);
+
+    unmount();
+    await act(async () => {
+      window.dispatchEvent(new Event("cashier:data-changed"));
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it("reports a first-load failure and retries when asked", async () => {
+    enterDesktop();
+    const user = userEvent.setup();
+    service.readBackupStatus
+      .mockRejectedValueOnce(new Error("تعذر قراءة حالة الرفع"))
+      .mockResolvedValue(status);
+
+    renderWithProviders(<BackupCard />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "تعذر قراءة حالة الرفع",
+    );
+    await user.click(screen.getByRole("button", { name: "إعادة المحاولة" }));
+    expect(
+      await screen.findByText("لا توجد تغييرات بانتظار الرفع"),
+    ).toBeInTheDocument();
+  });
+
+  it("uploads now and then reloads the status", async () => {
+    enterDesktop();
+    const user = userEvent.setup();
+    renderWithProviders(<BackupCard />);
+
+    await user.click(await screen.findByRole("button", { name: /رفع الآن/ }));
+
+    await waitFor(() => expect(service.uploadNow).toHaveBeenCalledOnce());
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("queues every row again from the bar", async () => {
+    enterDesktop();
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderWithProviders(<BackupCard />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "إعادة الإرسال بالكامل" }),
+    );
+
+    await waitFor(() =>
+      expect(service.resendEverything).toHaveBeenCalledOnce(),
+    );
+    expect(service.readBackupStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows an upload failure in the bar without losing the button", async () => {
+    enterDesktop();
+    const user = userEvent.setup();
+    service.uploadNow.mockRejectedValueOnce(new Error("الموقع غير متاح"));
+    renderWithProviders(<BackupCard />);
+
+    await user.click(await screen.findByRole("button", { name: /رفع الآن/ }));
+
+    expect(await screen.findByText("الموقع غير متاح")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /رفع الآن/ })).toBeEnabled();
   });
 });

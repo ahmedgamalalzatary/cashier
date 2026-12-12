@@ -6,6 +6,9 @@ export default defineConfig({
     // under a second alone can pass the 5s default
     testTimeout: 30_000,
     environment: "node",
+    // Only component tests need a DOM; the pure .ts tests stay on node.
+    environmentMatchGlobs: [["**/*.test.tsx", "jsdom"]],
+    setupFiles: ["./tests/support/setup.ts"],
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
   },
 });
