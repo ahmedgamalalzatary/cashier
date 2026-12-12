@@ -1,58 +1,34 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { AuthUser } from "@cashier/shared";
-import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const isElement = (node: unknown): node is ReactElement =>
-  typeof node === "object" && node !== null && "props" in node;
-
-const hooks = vi.hoisted(() => ({
-  user: null as AuthUser | null,
-  state: [] as unknown[],
-  cursor: 0,
-}));
+const scope = vi.hoisted(() => ({ user: null as AuthUser | null }));
 const calls = vi.hoisted(() => ({ generateLinkCode: vi.fn() }));
-const scope = vi.hoisted(() => ({
-  branches: [
-    {
-      id: "019a1234-5678-7000-8000-000000000001",
-      name: "فرع الشمال",
-      isActive: true,
-    },
-    {
-      id: "019a1234-5678-7000-8000-000000000002",
-      name: "فرع الجنوب",
-      isActive: true,
-    },
-  ] as { id: string; name: string; isActive: boolean }[],
-}));
-
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useState: (initial: unknown) => {
-    const index = hooks.cursor++;
-    if (index >= hooks.state.length) hooks.state[index] = initial;
-    return [
-      hooks.state[index],
-      (value: unknown) => {
-        hooks.state[index] =
-          typeof value === "function" ? value(hooks.state[index]) : value;
-      },
-    ];
+const branches = [
+  {
+    id: "019a1234-5678-7000-8000-000000000001",
+    name: "فرع الشمال",
+    isActive: true,
   },
-}));
+  {
+    id: "019a1234-5678-7000-8000-000000000002",
+    name: "فرع الجنوب",
+    isActive: true,
+  },
+];
+
 vi.mock("../../src/components/auth/auth-provider", () => ({
-  useAuth: () => ({ user: hooks.user }),
+  useAuth: () => ({ user: scope.user }),
 }));
 vi.mock("../../src/components/branches/branch-provider", () => ({
-  useBranch: () => ({ branches: scope.branches, refresh: vi.fn() }),
+  useBranch: () => ({ branches, refresh: vi.fn() }),
 }));
 vi.mock("../../src/services/link-codes-service", () => ({
   generateLinkCode: calls.generateLinkCode,
 }));
 
 import { OnlineLinkCodesPage } from "../../src/features/online-link-codes-page";
-import { Button } from "../../src/components/ui/button";
-import { SelectField } from "../../src/components/ui/select-field";
 
 const superAdmin: AuthUser = {
   id: "019a1234-5678-7000-8000-000000000001",
@@ -61,51 +37,10 @@ const superAdmin: AuthUser = {
   isSuperAdmin: true,
 };
 const plainAdmin: AuthUser = { ...superAdmin, isSuperAdmin: false };
-
-function render(): ReactElement {
-  hooks.cursor = 0;
-  return OnlineLinkCodesPage() as ReactElement;
-}
-function nodes(node: ReactNode, found: ReactElement[] = []) {
-  if (Array.isArray(node)) {
-    for (const child of node) nodes(child, found);
-    return found;
-  }
-  if (!isElement(node)) return found;
-  found.push(node);
-  nodes((node.props as { children?: ReactNode }).children, found);
-  return found;
-}
-function text(node: ReactNode): string {
-  if (typeof node === "string" || typeof node === "number") return String(node);
-  if (Array.isArray(node)) return node.map(text).join(" ");
-  if (isElement(node))
-    return text((node.props as { children?: ReactNode }).children);
-  return "";
-}
-const ofType = (node: ReactNode, type: unknown) =>
-  nodes(node).filter((child) => child.type === type);
-function buttonLabelled(label: string) {
-  const [button] = ofType(render(), Button).filter((child) =>
-    text(child).trim().includes(label),
-  );
-  return button.props as {
-    onClick: () => void | Promise<void>;
-    disabled?: boolean;
-  };
-}
-
-function chooseBranch(id: string) {
-  const [picker] = ofType(render(), SelectField);
-  (picker.props as { onChange: (event: unknown) => void }).onChange({
-    target: { value: id },
-  });
-}
+const mint = () => screen.getByRole("button", { name: /إنشاء كود ربط/ });
 
 beforeEach(() => {
-  hooks.state = [];
-  hooks.cursor = 0;
-  hooks.user = superAdmin;
+  scope.user = superAdmin;
   calls.generateLinkCode.mockReset().mockResolvedValue({
     code: "ABCD2345",
     expiresAt: "2026-10-09T00:00:00.000Z",
@@ -114,72 +49,86 @@ beforeEach(() => {
 
 describe("online link code screen", () => {
   it("refuses an admin that is not the super-admin", () => {
-    hooks.user = plainAdmin;
+    scope.user = plainAdmin;
+    render(<OnlineLinkCodesPage />);
 
-    expect(text(render())).toContain("لا تملك صلاحية إنشاء أكواد الربط");
-    expect(ofType(render(), Button)).toHaveLength(0);
+    expect(
+      screen.getByText("لا تملك صلاحية إنشاء أكواد الربط"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("shows no code before one is asked for", () => {
-    expect(text(render())).not.toContain("ABCD2345");
+    render(<OnlineLinkCodesPage />);
+
+    expect(screen.queryByText("ABCD2345")).toBeNull();
   });
 
   it("mints a code for the branch that was chosen", async () => {
-    chooseBranch(scope.branches[1].id);
+    const user = userEvent.setup();
+    render(<OnlineLinkCodesPage />);
 
-    await buttonLabelled("إنشاء كود ربط").onClick();
+    await user.selectOptions(screen.getByLabelText("الفرع"), branches[1].id);
+    await user.click(mint());
 
-    expect(calls.generateLinkCode).toHaveBeenCalledWith(scope.branches[1].id);
+    expect(calls.generateLinkCode).toHaveBeenCalledWith(branches[1].id);
   });
 
-  it("shows the generated code and when it expires", async () => {
-    chooseBranch(scope.branches[0].id);
+  it("shows the generated code, when it expires and that it is shown once", async () => {
+    const user = userEvent.setup();
+    render(<OnlineLinkCodesPage />);
 
-    await buttonLabelled("إنشاء كود ربط").onClick();
-    render();
+    await user.selectOptions(screen.getByLabelText("الفرع"), branches[0].id);
+    await user.click(mint());
 
-    expect(text(render())).toContain("ABCD2345");
-    expect(text(render())).toContain("ينتهي خلال 24 ساعة");
-  });
-
-  it("warns that the code is shown only this once", async () => {
-    chooseBranch(scope.branches[0].id);
-
-    await buttonLabelled("إنشاء كود ربط").onClick();
-    render();
-
-    expect(text(render())).toContain("لن يظهر هذا الكود مرة أخرى");
+    expect(await screen.findByText("ABCD2345")).toBeInTheDocument();
+    expect(screen.getByText(/ينتهي خلال 24 ساعة/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/لن يظهر هذا الكود مرة أخرى/),
+    ).toBeInTheDocument();
   });
 
   it("warns that a new code cancels the branch's earlier unused code", () => {
-    expect(text(render())).toContain("يُلغي أي كود سابق لم يُستخدم");
+    render(<OnlineLinkCodesPage />);
+
+    expect(
+      screen.getByText(/يُلغي أي كود سابق لم يُستخدم/),
+    ).toBeInTheDocument();
   });
 
   it("keeps the branch it is pointing at rather than resetting to the first", async () => {
-    chooseBranch(scope.branches[1].id);
-    await buttonLabelled("إنشاء كود ربط").onClick();
-    render();
+    const user = userEvent.setup();
+    render(<OnlineLinkCodesPage />);
 
-    expect(text(render())).toContain("فرع الجنوب");
+    await user.selectOptions(screen.getByLabelText("الفرع"), branches[1].id);
+    await user.click(mint());
+
+    expect(
+      await screen.findByText(/كود ربط فرع فرع الجنوب/),
+    ).toBeInTheDocument();
   });
 
-  it("keeps the mint button out of reach until a branch is chosen", () => {
-    expect(buttonLabelled("إنشاء كود ربط").disabled).toBe(true);
+  it("keeps the mint button out of reach until a branch is chosen", async () => {
+    const user = userEvent.setup();
+    render(<OnlineLinkCodesPage />);
 
-    chooseBranch(scope.branches[0].id);
-    expect(buttonLabelled("إنشاء كود ربط").disabled).toBe(false);
+    expect(mint()).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("الفرع"), branches[0].id);
+    expect(mint()).toBeEnabled();
   });
 
   it("reports a refused code instead of leaving the screen silent", async () => {
-    hooks.state = [];
-    chooseBranch(scope.branches[0].id);
+    const user = userEvent.setup();
     calls.generateLinkCode.mockRejectedValueOnce(
       new Error("أحد الفروع غير موجود"),
     );
+    render(<OnlineLinkCodesPage />);
 
-    await buttonLabelled("إنشاء كود ربط").onClick();
-    render();
+    await user.selectOptions(screen.getByLabelText("الفرع"), branches[0].id);
+    await user.click(mint());
 
-    expect(text(render())).toContain("أحد الفروع غير موجود");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "أحد الفروع غير موجود",
+    );
   });
 });
