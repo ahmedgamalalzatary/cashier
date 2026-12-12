@@ -60,6 +60,48 @@ describe("expenses feature", () => {
     vi.mocked(createExpense).mockResolvedValue({ id: "e1" } as never);
   });
 
+  it("reuses the request id when a failed expense is submitted again", async () => {
+    vi.mocked(createExpense)
+      .mockRejectedValueOnce(new Error("انقطع الاتصال"))
+      .mockResolvedValueOnce({ id: "e1" } as never);
+    renderWithProviders(
+      <ExpenseEntryForm categories={[category]} onSaved={vi.fn()} />,
+      { user: testAdmin },
+    );
+
+    const user = await fillExpense();
+    await user.click(screen.getByRole("button", { name: "تسجيل المصروف" }));
+    await waitFor(() => expect(createExpense).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "تسجيل المصروف" }));
+    await waitFor(() => expect(createExpense).toHaveBeenCalledTimes(2));
+
+    const [first, retry] = vi.mocked(createExpense).mock.calls;
+    expect(first![0]).toMatchObject({
+      categoryId: category.id,
+      amount: 40,
+      note: null,
+    });
+    expect(retry![0].clientRequestId).toBe(first![0].clientRequestId);
+  });
+
+  it("uses a new request id for the expense after a successful one", async () => {
+    renderWithProviders(
+      <ExpenseEntryForm categories={[category]} onSaved={vi.fn()} />,
+      { user: testAdmin },
+    );
+
+    const user = await fillExpense();
+    await user.click(screen.getByRole("button", { name: "تسجيل المصروف" }));
+    await waitFor(() => expect(createExpense).toHaveBeenCalledOnce());
+
+    await fillExpense();
+    await user.click(screen.getByRole("button", { name: "تسجيل المصروف" }));
+    await waitFor(() => expect(createExpense).toHaveBeenCalledTimes(2));
+
+    const [first, second] = vi.mocked(createExpense).mock.calls;
+    expect(second![0].clientRequestId).not.toBe(first![0].clientRequestId);
+  });
+
   it("clears the amount once the expense is created", async () => {
     const onSaved = vi.fn();
     renderWithProviders(

@@ -422,6 +422,12 @@ describe("external-product POS orders", () => {
     ]);
 
     expect(responses.map((response) => response.status)).toEqual([201, 201]);
+    // both sales queued on the shift get their own number, not the same one
+    expect(
+      responses
+        .map((response) => response.body.shiftOrderNumber)
+        .sort((a, b) => a - b),
+    ).toEqual([1, 2]);
     const covered = responses.filter(
       (response) => !response.body.isNegativeStock,
     );

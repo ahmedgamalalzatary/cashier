@@ -170,6 +170,16 @@ describe("refund submission", () => {
       await screen.findByText(/مرتجع 1001/),
     ).toBeInTheDocument();
     expect(api.createRefund).toHaveBeenCalledOnce();
+    // the quantity the cashier typed, on the line they picked
+    expect(api.createRefund).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: "o1",
+        reason: "خطأ في الطلب",
+        lines: [
+          expect.objectContaining({ orderLineId: "l1", quantity: 1 }),
+        ],
+      }),
+    );
   });
 
   it("lets a cashier and an admin record refunds from the same picker", async () => {

@@ -126,6 +126,18 @@ describe("customer receipt", () => {
     expect(html).toContain("25.00");
   });
 
+  it("puts the unit price under سعر and the line total under إجمالي", () => {
+    const row = html.match(/<tr class="align-top">[\s\S]*?<\/tr>/)![0];
+    const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(
+      (cell) => cell[1]!,
+    );
+    expect(cells).toHaveLength(4);
+    expect(cells[0]).toContain("لاتيه");
+    expect(cells[1]).toContain("2.00");
+    expect(cells[2]).toContain("40.00");
+    expect(cells[3]).toContain("80.00");
+  });
+
   it("prints the grand total, the QR code, socials and the shop address", () => {
     expect(html).toContain("الاجمالي العام");
     expect(html).toContain("105.00");

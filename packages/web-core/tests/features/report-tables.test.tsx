@@ -142,6 +142,30 @@ describe("report tabs", () => {
     );
   });
 
+  it("changes the profit margin in points, like the overview card does", () => {
+    const data = reportsFixture();
+    data.overview.current = { ...data.overview.current, margin: 68.9 };
+    data.overview.previous = {
+      ...data.overview.previous,
+      margin: 60,
+      grossProfit: 50,
+    };
+
+    const comparison = tables(data, "overview").find(
+      (table) => table.title === "المؤشرات مقارنة بالفترة السابقة",
+    )!;
+    const margin = comparison.rows.find(
+      (row) => row.label === "هامش الربح %",
+    )!;
+
+    // 8.9 percentage points, not 14.8% of 60
+    expect(margin.change).toBe("٨٫٩ نقطة");
+    const percentRow = comparison.rows.find(
+      (row) => row.label === "مجمل الربح",
+    )!;
+    expect(percentRow.change).toMatch(/٪$/);
+  });
+
   it("show work time in hours and a profit margin for products and categories", () => {
     const data = reportsFixture();
     data.employees.activity = [{ name: "سارة", workedMinutes: 450 }];

@@ -78,11 +78,17 @@ function browserEnvironment(): PrintEnvironment {
 
 /**
  * The slip is hidden on screen, so it is laid out off-screen at receipt width
- * for a moment to read its height.
+ * for a moment to read its height. A page can mount more than one slip (the
+ * orders list and its external-orders panel), and an empty one must not hide
+ * the receipt that is actually printing.
  */
-function measureReceiptPx() {
-  const slip = document.querySelector<HTMLElement>("body > .print-slip");
-  const receipt = slip?.querySelector<HTMLElement>(".receipt-print-root");
+export function measureReceiptPx() {
+  const receipt = [
+    ...document.querySelectorAll<HTMLElement>(
+      "body > .print-slip .receipt-print-root",
+    ),
+  ].at(-1);
+  const slip = receipt?.closest<HTMLElement>(".print-slip");
   if (!slip || !receipt) return null;
   const previous = slip.getAttribute("style");
   slip.setAttribute(

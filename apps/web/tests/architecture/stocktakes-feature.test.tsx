@@ -92,7 +92,12 @@ describe("stocktakes feature", () => {
     );
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(api.createManualAdjustment).toHaveBeenCalledOnce();
+    expect(api.createManualAdjustment).toHaveBeenCalledWith({
+      warehouse: "main",
+      itemId: "i1",
+      countedQuantity: 5,
+      note: "جرد يدوي",
+    });
   });
 
   it("reports a rejected start inside the start dialog", async () => {

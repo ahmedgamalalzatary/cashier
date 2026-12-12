@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  measureReceiptPx,
   printDocument,
   printErrorMessage,
   receiptPageHeightMm,
@@ -21,6 +23,24 @@ describe("receipt page height", () => {
     // 96 CSS pixels are one inch (25.4mm)
     expect(receiptPageHeightMm(960)).toBe(254 + 8);
     expect(receiptPageHeightMm(100.5)).toBe(Math.ceil((100.5 * 25.4) / 96) + 8);
+  });
+});
+
+describe("measuring the slip to print", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  it("ignores an empty slip and measures the receipt that is printing", () => {
+    document.body.innerHTML = `
+      <div class="print-slip"></div>
+      <div class="print-slip"><article class="receipt-print-root"></article></div>`;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      height: 240,
+    } as DOMRect);
+
+    expect(measureReceiptPx()).toBe(240);
   });
 });
 

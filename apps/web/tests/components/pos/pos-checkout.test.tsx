@@ -148,7 +148,8 @@ describe("POS checkout", () => {
           .querySelector(".print-slip [aria-label]")
           ?.getAttribute("aria-label") ?? "";
       api.printed.push(label);
-      return "dialog";
+      // the desktop receipt print resolves once the printer has the job
+      return "printed";
     });
   });
 
@@ -163,11 +164,49 @@ describe("POS checkout", () => {
       kitchenNote: "بدون سكر",
       cashReceived: 50,
     });
-    expect(payload.lines).toHaveLength(1);
+    // one product, one unit, its own id, no phantom extras
+    expect(payload.lines).toEqual([
+      {
+        type: "item",
+        itemId: catalog.localProducts[0]!.id,
+        quantity: 1,
+      },
+    ]);
 
     await waitFor(() => expect(api.printed).toHaveLength(2));
     expect(api.printed[0]).toMatch(/إيصال العميل/);
     expect(api.printed[1]).toMatch(/تذكرة التجهيز/);
+  });
+
+  it("reuses the request id when the same sale is retried", async () => {
+    api.createOrder.mockRejectedValueOnce(new Error("انقطع الاتصال"));
+    renderWithProviders(<PosPage />, { user: testAdmin });
+
+    const user = await sellOne();
+    await waitFor(() => expect(api.createOrder).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole("button", { name: "إتمام البيع" }));
+    await waitFor(() => expect(api.createOrder).toHaveBeenCalledTimes(2));
+
+    const [first, retry] = api.createOrder.mock.calls;
+    expect(retry![0].clientRequestId).toBe(first![0].clientRequestId);
+  });
+
+  it("uses a new request id for an identical sale after a successful one", async () => {
+    renderWithProviders(<PosPage />, { user: testAdmin });
+
+    const user = await sellOne();
+    await waitFor(() => expect(api.createOrder).toHaveBeenCalledOnce());
+
+    // the same cart, note and cash again: a new sale, not the old retry
+    await user.click(screen.getByText("تركي سنجل"));
+    await user.type(screen.getByLabelText("ملاحظة للتجهيز"), "بدون سكر");
+    await user.type(screen.getByLabelText("النقد المستلم"), "50");
+    await user.click(screen.getByRole("button", { name: "إتمام البيع" }));
+    await waitFor(() => expect(api.createOrder).toHaveBeenCalledTimes(2));
+
+    const [first, second] = api.createOrder.mock.calls;
+    expect(second![0].clientRequestId).not.toBe(first![0].clientRequestId);
   });
 
   it("blocks checkout when the cashier's shift closed while the cart was open", async () => {

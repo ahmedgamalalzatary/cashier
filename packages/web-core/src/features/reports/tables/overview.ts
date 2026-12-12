@@ -7,6 +7,8 @@ import type {
 } from "../../../services/reports-service";
 import { money, number, text } from "../report-columns";
 
+const percent = new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 1 });
+
 /** The overview's headline figures, in the order the cards show them. */
 export const overviewFigures: {
   key: keyof PeriodFigures;
@@ -49,13 +51,20 @@ export function overviewTables(d: ReportsData): TableData[] {
         change:
           current[key] == null || previous[key] == null
             ? null
-            : percentChange(current[key], previous[key]),
+            : key === "margin"
+              ? // margin is already a percentage, so its change is in points
+                `${percent.format(
+                  Math.round((current[key] - previous[key]) * 10) / 10,
+                )} نقطة`
+              : percentChange(current[key], previous[key]) == null
+                ? null
+                : `${percent.format(percentChange(current[key], previous[key])!)}٪`,
       })),
       columns: [
         text("label", "المؤشر"),
         text("current", "الفترة"),
         text("previous", "الفترة السابقة"),
-        { key: "change", label: "التغير %", kind: "percent" },
+        text("change", "التغير"),
       ],
     },
     {

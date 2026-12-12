@@ -12,7 +12,9 @@
 const MIN_WIDTH_MM: f64 = 40.0;
 const MAX_WIDTH_MM: f64 = 120.0;
 const MIN_HEIGHT_MM: f64 = 20.0;
-const MAX_HEIGHT_MM: f64 = 5000.0;
+// A DEVMODE paper length is an i16 in tenths of a millimetre, so the driver
+// cannot describe anything longer and would silently clamp the page.
+const MAX_HEIGHT_MM: f64 = 3276.7;
 const MM_PER_INCH: f64 = 25.4;
 
 /// WebView2 takes the page size in inches.
@@ -35,6 +37,28 @@ fn paper_tenths_mm(mm: f64) -> i16 {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn dots_for_mm(mm: f64, dots_per_inch: i32) -> i32 {
     (mm / MM_PER_INCH * f64::from(dots_per_inch)).ceil() as i32
+}
+
+/// The image's height in device dots. Width fixes the scale, but a printer
+/// whose X and Y resolutions differ needs more (or fewer) vertical dots to
+/// keep the same paper height.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn height_dots(
+    image_width: i32,
+    image_height: i32,
+    width_dots: i32,
+    dpi_x: i32,
+    dpi_y: i32,
+) -> i32 {
+    if image_width <= 0 || dpi_x <= 0 {
+        return width_dots.max(1);
+    }
+    let dots = f64::from(width_dots)
+        * f64::from(image_height)
+        / f64::from(image_width)
+        * f64::from(dpi_y.max(1))
+        / f64::from(dpi_x);
+    (dots.round() as i32).max(1)
 }
 
 /// What the cashier reads when the printer did not take the receipt.
@@ -100,7 +124,7 @@ pub async fn print_dialog(webview: tauri::Webview) -> Result<(), String> {
 
 #[cfg(windows)]
 mod native {
-    use super::{PrintOutcome, dots_for_mm, outcome_message, page_inches, paper_tenths_mm};
+    use super::{PrintOutcome, dots_for_mm, height_dots, outcome_message, page_inches, paper_tenths_mm};
     use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tauri::webview::PlatformWebview;
@@ -192,7 +216,7 @@ mod native {
 
     /// The PDF → image → printer half, on a worker thread.
     mod image {
-        use super::{Path, PrintOutcome, dots_for_mm, outcome_message, paper_tenths_mm};
+        use super::{Path, PrintOutcome, dots_for_mm, height_dots, outcome_message, paper_tenths_mm};
         use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
         use windows::Graphics::Imaging::{
             BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat, BitmapTransform,
@@ -205,7 +229,7 @@ mod native {
         use windows_sys::Win32::Graphics::Gdi::{
             BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDCW, DEVMODEW, DIB_RGB_COLORS,
             DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, DeleteDC, GetDeviceCaps, HDC, HORZRES,
-            LOGPIXELSX, SRCCOPY, StretchDIBits,
+            LOGPIXELSX, LOGPIXELSY, SRCCOPY, StretchDIBits,
         };
         use windows_sys::Win32::Graphics::Printing::{
             ClosePrinter, DocumentPropertiesW, GetDefaultPrinterW, OpenPrinterW, PRINTER_HANDLE,
@@ -307,6 +331,8 @@ mod native {
         struct Printer {
             dc: HDC,
             width_dots: i32,
+            dpi_x: i32,
+            dpi_y: i32,
         }
 
         impl Printer {
@@ -327,16 +353,22 @@ mod native {
                     return Err(unavailable());
                 }
                 // SAFETY: a live printer DC.
-                let (printable, dpi) = unsafe {
+                let (printable, dpi_x, dpi_y) = unsafe {
                     (
                         GetDeviceCaps(dc, HORZRES as i32),
                         GetDeviceCaps(dc, LOGPIXELSX as i32),
+                        GetDeviceCaps(dc, LOGPIXELSY as i32),
                     )
                 };
                 // The printable width the driver reports, never wider than the
                 // receipt asked for (a wider image would only be cut).
-                let width_dots = printable.min(dots_for_mm(width_mm, dpi)).max(1);
-                Ok(Self { dc, width_dots })
+                let width_dots = printable.min(dots_for_mm(width_mm, dpi_x)).max(1);
+                Ok(Self {
+                    dc,
+                    width_dots,
+                    dpi_x,
+                    dpi_y,
+                })
             }
 
             fn print(&self, images: &[PageImage]) -> Result<(), String> {
@@ -356,7 +388,10 @@ mod native {
                     // SAFETY: between StartDocW and EndDoc on a live DC; the
                     // pixels are `width × height` BGRA rows, top row first.
                     let drawn = unsafe {
-                        StartPage(self.dc);
+                        if StartPage(self.dc) <= 0 {
+                            EndDoc(self.dc);
+                            return Err(failed("page", "StartPage was refused"));
+                        }
                         let header = BITMAPINFO {
                             bmiHeader: BITMAPINFOHEADER {
                                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -373,7 +408,13 @@ mod native {
                             },
                             bmiColors: [std::mem::zeroed()],
                         };
-                        let height = image.height * self.width_dots / image.width.max(1);
+                        let height = height_dots(
+                            image.width,
+                            image.height,
+                            self.width_dots,
+                            self.dpi_x,
+                            self.dpi_y,
+                        );
                         let lines = StretchDIBits(
                             self.dc,
                             0,
@@ -389,7 +430,11 @@ mod native {
                             DIB_RGB_COLORS,
                             SRCCOPY,
                         );
-                        EndPage(self.dc);
+                        let ended = EndPage(self.dc);
+                        if ended <= 0 {
+                            EndDoc(self.dc);
+                            return Err(failed("page", "EndPage was refused"));
+                        }
                         lines
                     };
                     if drawn <= 0 {
@@ -528,6 +573,23 @@ mod tests {
         ] {
             assert!(page_inches(width, height).is_err(), "{width}x{height}");
         }
+    }
+
+    #[test]
+    fn refuses_a_receipt_taller_than_windows_can_describe() {
+        // DEVMODE holds tenths of a millimetre in an i16 (3276.7mm). A longer
+        // page would be silently clamped by the driver while the PDF keeps
+        // its full height.
+        assert!(page_inches(80.0, 3276.7).is_ok());
+        assert!(page_inches(80.0, 3276.8).is_err());
+    }
+
+    #[test]
+    fn keeps_the_receipt_aspect_when_x_and_y_resolution_differ() {
+        // a 576x1000 picture at 203dpi: square dots, so the same height
+        assert_eq!(height_dots(576, 1000, 576, 203, 203), 1000);
+        // at 203x406 the printer needs twice the vertical dots for the same paper
+        assert_eq!(height_dots(576, 1000, 576, 203, 406), 2000);
     }
 
     #[test]

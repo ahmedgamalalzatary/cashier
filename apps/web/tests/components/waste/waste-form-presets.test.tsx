@@ -105,6 +105,14 @@ describe("waste entry form presets", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     const retryId = vi.mocked(createWaste).mock.calls[1][0].clientRequestId;
     expect(retryId).toBe(firstId);
+    // the retry carries the entry that was asked for, not a scaled one
+    expect(vi.mocked(createWaste).mock.calls[1]![0]).toMatchObject({
+      warehouse: "cafe",
+      target: { type: "item", itemId: "i1" },
+      quantity: 1,
+      reason: "damaged",
+      note: null,
+    });
 
     await fillOneEntry();
     await user.click(screen.getByRole("button", { name: "تسجيل الهالك" }));

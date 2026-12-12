@@ -26,6 +26,10 @@ import {
   sellLatte,
 } from "../support/reports-fixtures.js";
 
+/** The report is read around the sale's own time, not a fixed year. */
+const today = (offsetDays: number) =>
+  new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
 describe("reports", () => {
   it("reports branch-scoped transfers, preparations and expenses with detail and responsible staff", async () => {
     const auth = await loginAs(app, "admin");
@@ -221,7 +225,7 @@ describe("reports", () => {
     await sellLatte(cashierAuthorization);
 
     const report = await request(app)
-      .get("/api/reports?from=2026-01-01&to=2026-12-31")
+      .get(`/api/reports?from=${today(-1)}&to=${today(1)}`)
       .set(adminAuthorization);
 
     expect(report.status).toBe(200);
@@ -264,7 +268,7 @@ describe("reports", () => {
     expect(refund.status).toBe(201);
 
     const report = await request(app)
-      .get("/api/reports?from=2026-01-01&to=2026-12-31")
+      .get(`/api/reports?from=${today(-1)}&to=${today(1)}`)
       .set(adminAuthorization);
 
     expect(report.status).toBe(200);

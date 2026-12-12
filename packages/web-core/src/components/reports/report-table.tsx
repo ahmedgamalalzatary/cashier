@@ -143,27 +143,38 @@ export function ReportTable({
               className="input ps-9"
             />
           </label>
-          {filters.map((column) => (
-            <label key={column.key} className="text-sm">
-              <span className="sr-only">{column.label}</span>
-              <select
-                className="input"
-                value={view.filters[column.key] ?? ""}
-                onChange={(e) =>
-                  change({
-                    filters: { ...view.filters, [column.key]: e.target.value },
-                  })
-                }
-              >
-                <option value="">كل {column.label}</option>
-                {filterOptions(rows, column).map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
+          {filters.map((column) => {
+            const active = view.filters[column.key] ?? "";
+            const options = filterOptions(rows, column);
+            // A new period can lack the value the reader filtered by; keeping
+            // it as an option stops the select from silently clearing itself.
+            if (active && !options.some((option) => option.value === active))
+              options.push({
+                value: active,
+                label: reportCellText({ [column.key]: active }, column),
+              });
+            return (
+              <label key={column.key} className="text-sm">
+                <span className="sr-only">{column.label}</span>
+                <select
+                  className="input"
+                  value={active}
+                  onChange={(e) =>
+                    change({
+                      filters: { ...view.filters, [column.key]: e.target.value },
+                    })
+                  }
+                >
+                  <option value="">كل {column.label}</option>
+                  {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
         </div>
       )}
       {shown.length ? (

@@ -29,13 +29,43 @@ describe("usePrintSlip", () => {
     print.printDocument.mockResolvedValue("dialog");
     const { result } = renderHook(() => usePrintSlip<string>());
 
-    await act(async () => {
-      await result.current.print("receipt");
+    let done!: Promise<boolean>;
+    act(() => {
+      done = result.current.print("receipt");
     });
     expect(result.current.printing).toBe("receipt");
 
-    act(() => {
+    await act(async () => {
       window.dispatchEvent(new Event("afterprint"));
+      await done;
+    });
+    expect(result.current.printing).toBeNull();
+  });
+
+  it("does not replace the slip a print window is still reading with the next one", async () => {
+    print.printDocument.mockResolvedValue("dialog");
+    const { result } = renderHook(() => usePrintSlip<string>());
+
+    let first!: Promise<boolean>;
+    act(() => {
+      first = result.current.print("customer");
+    });
+    // the kitchen ticket is asked for while the customer slip is still in
+    // the print window; it must wait rather than overwrite that slip
+    act(() => {
+      void result.current.print("kitchen");
+    });
+    expect(result.current.printing).toBe("customer");
+
+    await act(async () => {
+      window.dispatchEvent(new Event("afterprint"));
+      await Promise.resolve();
+    });
+    expect(result.current.printing).toBe("kitchen");
+
+    await act(async () => {
+      window.dispatchEvent(new Event("afterprint"));
+      await first;
     });
     expect(result.current.printing).toBeNull();
   });

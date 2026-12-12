@@ -274,7 +274,12 @@ export class OrdersRepository {
         last: sql<number>`COALESCE(MAX(${orders.shiftOrderNumber}), 0)`,
       })
       .from(orders)
-      .where(branchCondition(orders, eq(orders.shiftId, shiftId)));
+      .where(branchCondition(orders, eq(orders.shiftId, shiftId)))
+      // The idempotency lookup above has already opened this transaction's
+      // snapshot, so a plain read would miss a sale committed while we waited
+      // on the shift lock and hand out its number again. A locking read sees
+      // the latest committed rows.
+      .for("update");
     return Number(row?.last ?? 0) + 1;
   }
 

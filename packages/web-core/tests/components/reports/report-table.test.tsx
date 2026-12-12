@@ -339,6 +339,23 @@ describe("table toolkit", () => {
     expect(screen.getByText("٢ من ٣ سجل")).toBeInTheDocument();
   });
 
+  it("keeps a chosen filter selectable when the new rows no longer contain it", () => {
+    // a new period may have no main-warehouse rows at all; the select must
+    // still show the filter the reader chose rather than silently clearing it
+    renderUI(
+      <ReportTable
+        title="الهالك"
+        rows={[{ name: "بن", warehouse: "cafe", amount: "5.50" }]}
+        columns={table.columns}
+        views={{ الهالك: { search: "", filters: { warehouse: "main" } } }}
+        onView={onView}
+      />,
+    );
+
+    expect(screen.getByLabelText("المخزن")).toHaveValue("main");
+    expect(screen.getByRole("option", { name: "الرئيسي" })).toBeInTheDocument();
+  });
+
   it("says when nothing matches, apart from when there is no data at all", () => {
     const { rerender } = renderUI(
       <ReportTable
