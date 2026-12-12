@@ -64,7 +64,8 @@ describe("printing a document", () => {
     const invoke = vi.fn().mockResolvedValue(undefined);
     const env = environment({ invoke });
 
-    await expect(printDocument(env)).resolves.toBe("dialog");
+    // the picker returns at once; Windows reads the page after it closes
+    await expect(printDocument(env)).resolves.toBe("picker");
 
     expect(invoke).toHaveBeenCalledExactlyOnceWith("print_dialog");
     expect(env.windowPrint).not.toHaveBeenCalled();

@@ -17,6 +17,11 @@ function enqueue(run: () => Promise<boolean>) {
   return job;
 }
 
+// A document left on the page for the desktop printer picker. The picker is
+// modal, so by the time the next print starts it is closed even if it never
+// sent afterprint; that document must not print along with the next one.
+let dropPickerSlip: (() => void) | null = null;
+
 export function usePrintSlip<T>() {
   const [printing, setPrinting] = useState<T | null>(null);
   const [printError, setPrintError] = useState("");
@@ -32,25 +37,44 @@ export function usePrintSlip<T>() {
   const print = useCallback(
     (value: T) =>
       enqueue(async () => {
+        dropPickerSlip?.();
         if (!mounted.current) return false;
         setPrintError("");
         // Mount before measurement. Listen before window.print(), which can
         // fire afterprint synchronously or after the call returns.
         flushSync(() => setPrinting(value));
+        let ended = false;
         let onEnd!: () => void;
         const closed = new Promise<void>((resolve) => {
-          onEnd = resolve;
+          onEnd = () => {
+            ended = true;
+            resolve();
+          };
         });
         window.addEventListener("afterprint", onEnd, { once: true });
+        let keepForPicker = false;
         try {
-          if ((await printDocument()) === "dialog") await closed;
+          const outcome = await printDocument();
+          if (outcome === "dialog") await closed;
+          if (outcome === "picker" && !ended) {
+            // Windows reads the page after the picker closes: keep it until
+            // afterprint or the next print, without holding the queue.
+            keepForPicker = true;
+            const drop = () => {
+              window.removeEventListener("afterprint", drop);
+              if (dropPickerSlip === drop) dropPickerSlip = null;
+              if (mounted.current) setPrinting(null);
+            };
+            window.addEventListener("afterprint", drop, { once: true });
+            dropPickerSlip = drop;
+          }
           return mounted.current;
         } catch (cause) {
           if (mounted.current) setPrintError(printErrorMessage(cause));
           return false;
         } finally {
           window.removeEventListener("afterprint", onEnd);
-          if (mounted.current) setPrinting(null);
+          if (!keepForPicker && mounted.current) setPrinting(null);
         }
       }),
     [],

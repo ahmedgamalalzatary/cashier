@@ -26,12 +26,15 @@ export const receiptPageHeightMm = (heightPx: number) =>
   Math.ceil((heightPx * 25.4) / 96) + TEAR_OFF_MM;
 
 /**
- * Resolves "printed" once the printer has the job (the slip can go), or
- * "dialog" when a print window is open and still reading the page.
+ * Resolves "printed" once the printer has the job (the slip can go),
+ * "dialog" when the browser's print window has the page (its afterprint
+ * says when it is done), or "picker" when the desktop app's printer picker
+ * opened. The picker returns at once and may never send afterprint (a
+ * cancelled picker), so nothing should wait for it.
  */
 export async function printDocument(
   env: PrintEnvironment = browserEnvironment(),
-): Promise<"printed" | "dialog"> {
+): Promise<"printed" | "dialog" | "picker"> {
   const receiptPx = env.measureReceiptPx();
   const heightMm = receiptPx === null ? null : receiptPageHeightMm(receiptPx);
   if (heightMm !== null) env.setReceiptPageHeight(heightMm);
@@ -44,7 +47,7 @@ export async function printDocument(
     return "printed";
   }
   await env.invoke("print_dialog");
-  return "dialog";
+  return "picker";
 }
 
 /** The desktop app rejects with its own Arabic message as a plain string. */

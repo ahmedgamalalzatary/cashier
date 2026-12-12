@@ -70,6 +70,43 @@ describe("usePrintSlip", () => {
     expect(result.current.printing).toBeNull();
   });
 
+  it("keeps a document on the page while the desktop printer picker reads it", async () => {
+    print.printDocument.mockResolvedValue("picker");
+    const { result } = renderHook(() => usePrintSlip<string>());
+
+    await act(async () => {
+      expect(await result.current.print("payslip")).toBe(true);
+    });
+    expect(result.current.printing).toBe("payslip");
+
+    act(() => {
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    expect(result.current.printing).toBeNull();
+  });
+
+  it("still prints receipts after a cancelled printer picker that never sent afterprint", async () => {
+    print.printDocument
+      .mockResolvedValueOnce("picker")
+      .mockResolvedValue("printed");
+    const payslips = renderHook(() => usePrintSlip<string>());
+    await act(async () => {
+      await payslips.result.current.print("payslip");
+    });
+
+    // no afterprint ever arrives
+    const pos = renderHook(() => usePrintSlip<string>());
+    let printed = false;
+    await act(async () => {
+      printed = await pos.result.current.print("receipt");
+    });
+
+    expect(printed).toBe(true);
+    expect(print.printDocument).toHaveBeenCalledTimes(2);
+    // the old document no longer rides along with the receipt
+    expect(payslips.result.current.printing).toBeNull();
+  });
+
   it("mounts only the active slip across staff and online panels", async () => {
     function Panel({ name }: { name: string }) {
       const { print, printing } = usePrintSlip<string>();
