@@ -125,7 +125,7 @@
     <!-- Shown by the desktop shell on the first start of a PC that is not linked yet. -->
     <main>
       <h1>ربط هذا الجهاز</h1>
-      <p>
+      <p id="intro">
         اكتب كود الربط الذي أنشأه المدير الرئيسي من موقع كاشير. يحتاج الربط إلى
         الإنترنت مرة واحدة فقط.
       </p>
@@ -161,6 +161,7 @@
       const input = document.getElementById("code");
       const button = document.getElementById("submit");
       const status = document.getElementById("status");
+      const intro = document.getElementById("intro");
       const move = document.getElementById("move");
       const moveTitle = document.getElementById("move-title");
       const movePending = document.getElementById("move-pending");
@@ -186,13 +187,23 @@
         moveConfirm.textContent = `نقل الجهاز إلى «${prompt.to}»`;
         move.hidden = false;
         form.hidden = true;
+        // the prompt replaces the form, the intro and the status line
+        intro.hidden = true;
+        status.hidden = true;
         show("", "");
         moveConfirm.focus();
+      };
+      const backToForm = () => {
+        move.hidden = true;
+        form.hidden = false;
+        intro.hidden = false;
+        status.hidden = false;
       };
       const link = async (moveBranch) => {
         const code = input.value.trim();
         if (!code) return;
         setBusy(true);
+        status.hidden = false;
         show(moveBranch ? "جارٍ حفظ بيانات الفرع القديم ونقل الجهاز…" : "جارٍ الربط…", "");
         try {
           const branch = await window.__TAURI__.core.invoke("link_device", {
@@ -212,8 +223,7 @@
               // an unreadable prompt falls through to a plain error
             }
           }
-          move.hidden = true;
-          form.hidden = false;
+          backToForm();
           show(message, "error");
           input.focus();
           input.select();
@@ -225,8 +235,7 @@
       });
       moveConfirm.addEventListener("click", () => void link(true));
       moveCancel.addEventListener("click", () => {
-        move.hidden = true;
-        form.hidden = false;
+        backToForm();
         show("", "");
         input.focus();
       });

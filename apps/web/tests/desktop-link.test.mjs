@@ -25,8 +25,8 @@ it("sends the typed link code to the shell, allows retry and shows the linked br
     await user.type(input, " ABCD2345 ");
     await user.click(submit);
     expect(invoke.mock.calls).toEqual([
-      ["link_device", { code: "EXPIRED" }],
-      ["link_device", { code: "ABCD2345" }],
+      ["link_device", { code: "EXPIRED", moveBranch: false }],
+      ["link_device", { code: "ABCD2345", moveBranch: false }],
     ]);
     expect(screen.getByRole("status").textContent).toContain("Cairo");
     expect(submit.disabled).toBe(true);
