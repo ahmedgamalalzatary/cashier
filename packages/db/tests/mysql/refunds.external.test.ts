@@ -14,6 +14,7 @@ import { db } from "../support/api-setup.js";
 import {
   app,
   setupRefundSession,
+  TEST_REFUND_PASSWORD,
   soldExternalOrder,
   soldResaleOrder,
 } from "../support/refunds-fixtures.js";
@@ -44,6 +45,7 @@ describe("refund shift rules and external products", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -66,6 +68,7 @@ describe("refund shift rules and external products", () => {
       .set(adminAuthorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -105,6 +108,7 @@ describe("refund shift rules and external products", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -135,6 +139,7 @@ describe("refund shift rules and external products", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -164,6 +169,7 @@ describe("refund shift rules and external products", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "مشروب مُعد ولا يصلح",
         lines: [
@@ -196,6 +202,7 @@ describe("refund shift rules and external products", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "لم يُحضّر بعد",
         lines: [

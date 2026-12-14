@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   getOrder: vi.fn(),
   getRefundedQuantities: vi.fn(),
   createRefund: vi.fn(),
+  getRefundPasswordStatus: vi.fn(),
+  setRefundPassword: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -41,6 +43,8 @@ vi.mock("@/services/refunds-service", async (original) => ({
   getRefund: api.getRefund,
   getRefundedQuantities: api.getRefundedQuantities,
   createRefund: api.createRefund,
+  getRefundPasswordStatus: api.getRefundPasswordStatus,
+  setRefundPassword: api.setRefundPassword,
 }));
 vi.mock("@cashier/web-core/services/auth-service", () => ({
   login: vi.fn(),
@@ -141,6 +145,15 @@ describe("refund submission", () => {
     api.getOrder.mockResolvedValue(order);
     api.getRefundedQuantities.mockResolvedValue([]);
     api.createRefund.mockResolvedValue(refund);
+    api.getRefundPasswordStatus.mockResolvedValue({ isSet: true });
+    api.setRefundPassword.mockResolvedValue(undefined);
+  });
+
+  it("never asks an admin for the refund password", async () => {
+    renderWithProviders(<RefundsPage />, { user: testAdmin });
+    await pickFirstOrder();
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByLabelText("كلمة سر المرتجع")).not.toBeInTheDocument();
   });
 
   it("reports a saved refund whose list reload failed, and keeps the data on screen", async () => {
@@ -191,8 +204,16 @@ describe("refund submission", () => {
     await user.type(dialog.getByLabelText("سبب المرتجع"), "تالف");
     await user.selectOptions(dialog.getByLabelText(/معالجة مخزون قهوة/), "not_returnable");
     const submit = dialog.getByRole("button", { name: "تأكيد رد النقد" });
+    // a cashier cannot refund without the admin's refund password
+    expect(submit).toBeDisabled();
+    const password = dialog.getByLabelText("كلمة سر المرتجع");
+    await user.type(password, "4321");
     await user.click(submit);
     expect(await dialog.findByText("انقطع الاتصال")).toBeInTheDocument();
+    // never kept after a failed attempt: typed again for the retry
+    expect(password).toHaveValue("");
+    expect(submit).toBeDisabled();
+    await user.type(password, "4321");
     await user.click(submit);
     expect(await screen.findByRole("dialog", { name: "مرتجع 1001" })).toBeInTheDocument();
     expect(api.createRefund).toHaveBeenCalledTimes(2);
@@ -202,7 +223,61 @@ describe("refund submission", () => {
       orderId: "o1",
       reason: "تالف",
       lines: [{ orderLineId: "l1", quantity: 1, stockAction: "not_returnable" }],
+      adminPassword: "4321",
     });
     expect(api.createRefund.mock.calls[1][0]).toEqual(first);
+  });
+});
+
+describe("refund password card", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listOrders.mockResolvedValue([summary]);
+    api.listRefunds.mockResolvedValue([]);
+    api.setRefundPassword.mockResolvedValue(undefined);
+  });
+
+  it("is shown to admins only", async () => {
+    api.getRefundPasswordStatus.mockResolvedValue({ isSet: true });
+    const { unmount } = renderWithProviders(<RefundsPage />, { user: testCashier });
+    await screen.findByRole("table", { name: "اختيار طلب للارتجاع" });
+    expect(
+      screen.queryByRole("heading", { name: "كلمة سر المرتجع" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(<RefundsPage />, { user: testAdmin });
+    expect(
+      await screen.findByRole("heading", { name: "كلمة سر المرتجع" }),
+    ).toBeInTheDocument();
+  });
+
+  it("warns that cashiers cannot refund until it is set, then saves it", async () => {
+    api.getRefundPasswordStatus.mockResolvedValue({ isSet: false });
+    renderWithProviders(<RefundsPage />, { user: testAdmin });
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText(/لن يستطيع الكاشير تسجيل أي مرتجع/),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText("كلمة السر"), "4321");
+    await user.type(screen.getByLabelText("تأكيد كلمة السر"), "4321");
+    await user.click(screen.getByRole("button", { name: "حفظ" }));
+
+    expect(api.setRefundPassword).toHaveBeenCalledWith("4321");
+    expect(await screen.findByText("تم حفظ كلمة سر المرتجع.")).toBeInTheDocument();
+  });
+
+  it("refuses two passwords that differ", async () => {
+    api.getRefundPasswordStatus.mockResolvedValue({ isSet: true });
+    renderWithProviders(<RefundsPage />, { user: testAdmin });
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("كلمة السر الجديدة"), "4321");
+    await user.type(screen.getByLabelText("تأكيد كلمة السر"), "4322");
+    await user.click(screen.getByRole("button", { name: "تغيير" }));
+
+    expect(await screen.findByText("كلمتا السر غير متطابقتين")).toBeInTheDocument();
+    expect(api.setRefundPassword).not.toHaveBeenCalled();
   });
 });

@@ -7,6 +7,7 @@ import type {
   RefundDetail,
   RefundStockAction,
 } from "@cashier/shared";
+import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Modal } from "@cashier/web-core/components/ui/modal";
 import { ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
@@ -36,6 +37,10 @@ export function RefundOrderModal({
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [draft, setDraft] = useState<Record<string, RefundDraftLine>>({});
   const [reason, setReason] = useState("");
+  // Cashiers type the admin's refund password on every refund; admins don't.
+  const { user } = useAuth();
+  const needsPassword = user?.role !== "admin";
+  const [adminPassword, setAdminPassword] = useState("");
   const [clientRequestId, setClientRequestId] = useState(() =>
     crypto.randomUUID(),
   );
@@ -99,9 +104,12 @@ export function RefundOrderModal({
         orderId: order.id,
         reason,
         lines,
+        ...(needsPassword ? { adminPassword } : {}),
       });
       onSaved(created);
     } catch (cause) {
+      // typed again after any failure, never kept around
+      setAdminPassword("");
       setError(
         cause instanceof Error ? cause.message : "تعذر تسجيل المرتجع",
       );
@@ -207,10 +215,32 @@ export function RefundOrderModal({
           maxLength={500}
           className="input min-h-24"
         />
+        {needsPassword && (
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium">
+              كلمة سر المرتجع
+            </span>
+            <input
+              type="password"
+              value={adminPassword}
+              onChange={(event) => setAdminPassword(event.target.value)}
+              autoComplete="off"
+              placeholder="يكتبها المدير أو يمليها"
+              maxLength={255}
+              className="input"
+              dir="ltr"
+            />
+          </label>
+        )}
         {error && <ErrorBanner>{error}</ErrorBanner>}
         <Button
           onClick={() => void submit()}
-          disabled={saving || selectedCount === 0 || reason.trim().length < 2}
+          disabled={
+            saving ||
+            selectedCount === 0 ||
+            reason.trim().length < 2 ||
+            (needsPassword && adminPassword.length === 0)
+          }
           className="w-full justify-center"
         >
           <RotateCcw className="size-4" />{" "}

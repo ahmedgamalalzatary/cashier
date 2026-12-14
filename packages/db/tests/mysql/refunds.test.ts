@@ -16,6 +16,7 @@ import { createUser } from "../support/api-helpers.js";
 import {
   app,
   setupRefundSession,
+  TEST_REFUND_PASSWORD,
   soldResaleOrder,
 } from "../support/refunds-fixtures.js";
 
@@ -31,6 +32,29 @@ beforeEach(async () => {
 });
 
 describe("refunds", () => {
+  it("refuses a cashier refund without the admin's refund password and writes nothing", async () => {
+    const fixture = await soldResaleOrder(authorization);
+    const body = {
+      clientRequestId: crypto.randomUUID(),
+      orderId: fixture.orderId,
+      reason: "طلب العميل",
+      lines: [
+        { orderLineId: fixture.lineId, quantity: 1, stockAction: "return_to_stock" },
+      ],
+    };
+
+    await request(app()).post("/api/refunds").set(authorization).send(body).expect(403);
+    await request(app())
+      .post("/api/refunds")
+      .set(authorization)
+      .send({ ...body, adminPassword: "wrong" })
+      .expect(403);
+
+    expect(
+      await db.select().from(refunds).where(eq(refunds.orderId, fixture.orderId)),
+    ).toEqual([]);
+  });
+
   it("partially refunds the discounted cash amount and restores resale stock at original cost", async () => {
     const fixture = await soldResaleOrder(authorization);
     const response = await request(app())
@@ -38,6 +62,7 @@ describe("refunds", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -110,6 +135,7 @@ describe("refunds", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -159,6 +185,7 @@ describe("refunds", () => {
     const fixture = await soldResaleOrder(authorization);
     const body = {
       clientRequestId: crypto.randomUUID(),
+      adminPassword: TEST_REFUND_PASSWORD,
       orderId: fixture.orderId,
       reason: "طلب العميل",
       lines: [
@@ -184,6 +211,7 @@ describe("refunds", () => {
     const fixture = await soldResaleOrder(authorization);
     const body = {
       clientRequestId: crypto.randomUUID(),
+      adminPassword: TEST_REFUND_PASSWORD,
       orderId: fixture.orderId,
       reason: "طلب العميل",
       lines: [
@@ -240,6 +268,7 @@ describe("refunds", () => {
         .set(authorization)
         .send({
           clientRequestId: crypto.randomUUID(),
+          adminPassword: TEST_REFUND_PASSWORD,
           orderId: fixture.orderId,
           reason: "طلب العميل",
           lines: [
@@ -295,6 +324,7 @@ describe("refunds", () => {
       const clientRequestId = crypto.randomUUID();
       const body = {
         clientRequestId,
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [
@@ -397,6 +427,7 @@ describe("refunds", () => {
         .set(authorization)
         .send({
           clientRequestId: crypto.randomUUID(),
+          adminPassword: TEST_REFUND_PASSWORD,
           orderId: fixture.orderId,
           reason: "صالح للبيع",
           lines: [
@@ -429,6 +460,7 @@ describe("refunds", () => {
       .set(authorization)
       .send({
         clientRequestId: crypto.randomUUID(),
+        adminPassword: TEST_REFUND_PASSWORD,
         orderId: fixture.orderId,
         reason: "طلب العميل",
         lines: [{ orderLineId: fixture.lineId, quantity: 0.5 }],

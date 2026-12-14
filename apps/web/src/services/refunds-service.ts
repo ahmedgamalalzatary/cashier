@@ -14,6 +14,8 @@ export type CreateRefundBody = {
     quantity: number;
     stockAction: RefundStockAction | null;
   }>;
+  /** The admin's refund password; cashiers must send it on every refund. */
+  adminPassword?: string;
 };
 
 export function listRefunds() {
@@ -28,6 +30,17 @@ export function getRefundedQuantities(orderId: string) {
   return api<Array<{ orderLineId: string; refundedQuantity: string }>>(
     `/api/refunds/order/${orderId}/quantities`,
   );
+}
+
+export function getRefundPasswordStatus() {
+  return api<{ isSet: boolean }>("/api/refunds/password");
+}
+
+export function setRefundPassword(password: string) {
+  return api<void>("/api/refunds/password", {
+    method: "PUT",
+    body: JSON.stringify({ password }),
+  });
 }
 
 export function createRefund(body: CreateRefundBody) {

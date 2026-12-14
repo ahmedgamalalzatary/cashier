@@ -15,6 +15,8 @@ import { Section } from "@cashier/web-core/components/ui/section";
 import { EmptyState, ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
 import { OrderPicker } from "@/components/refunds/order-picker";
 import { RefundOrderModal } from "@/components/refunds/refund-order-modal";
+import { RefundPasswordCard } from "@/components/refunds/refund-password-card";
+import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
 import { formatMoney } from "@cashier/web-core/lib/format";
 import { listOrders } from "@/services/orders-service";
 import { getRefund, listRefunds } from "@/services/refunds-service";
@@ -34,6 +36,7 @@ function RefundsView() {
   const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RefundDetail | null>(null);
   const [error, setError] = useState("");
+  const { user } = useAuth();
 
   const load = async (cancelled: () => boolean = () => false) => {
     const [nextOrders, nextRefunds] = await Promise.all([
@@ -115,6 +118,8 @@ function RefundsView() {
         description="استرجاع كلي أو جزئي من الطلب الأصلي مع تسجيل أثر النقد والمخزون."
       />
       {error && <ErrorBanner>{error}</ErrorBanner>}
+
+      {user?.role === "admin" && <RefundPasswordCard />}
 
       <Section title="اختر الطلب">
         <OrderPicker orders={orders} onPick={setRefundingOrderId} />

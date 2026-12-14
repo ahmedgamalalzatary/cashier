@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  BCRYPT_MAX_PASSWORD_BYTES,
+  passwordByteLength,
+} from "@cashier/shared";
 
 const quantity = z.coerce
   .number()
@@ -24,6 +28,8 @@ export const refundInput = z
     orderId: z.string().uuid(),
     reason: z.string().trim().min(2).max(500),
     lines: z.array(refundLineInput).min(1).max(100),
+    /** The admin-set refund password; required from cashiers, never stored. */
+    adminPassword: z.string().min(1).max(255).optional(),
   })
   .superRefine((value, context) => {
     const seen = new Set<string>();
@@ -40,3 +46,14 @@ export const refundInput = z
   });
 
 export type RefundInput = z.infer<typeof refundInput>;
+
+/** A short code a cashier types on every refund, so four characters will do. */
+export const refundPasswordInput = z.object({
+  password: z
+    .string()
+    .min(4, "كلمة سر المرتجع ٤ أحرف على الأقل")
+    .max(255)
+    .refine((value) => passwordByteLength(value) <= BCRYPT_MAX_PASSWORD_BYTES, {
+      message: "كلمة سر المرتجع أطول من المسموح",
+    }),
+});

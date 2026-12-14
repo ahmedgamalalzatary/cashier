@@ -19,10 +19,21 @@ import { testBranchValues } from "./ids.js";
 
 export const app = () => createApp(db, appOptions);
 
-/** Logs in the branch's cashier and admin and opens the cashier's shift. */
+/** The refund password the admin sets for the test branch. */
+export const TEST_REFUND_PASSWORD = "4321";
+
+/**
+ * Logs in the branch's cashier and admin, sets the branch's refund password
+ * (cashiers must type it on every refund) and opens the cashier's shift.
+ */
 export async function setupRefundSession() {
   const authorization = await loginAs(app(), "cashier");
   const adminAuthorization = await loginAs(app(), "admin");
+  await request(app())
+    .put("/api/refunds/password")
+    .set(adminAuthorization)
+    .send({ password: TEST_REFUND_PASSWORD })
+    .expect(204);
   await request(app())
     .post("/api/shifts/open")
     .set(authorization)

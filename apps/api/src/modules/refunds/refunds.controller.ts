@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { idParam } from "@cashier/server-core";
 import type { RefundsService } from "./refunds.service.js";
-import { refundInput } from "./refunds.schemas.js";
+import { refundInput, refundPasswordInput } from "./refunds.schemas.js";
 import { withoutCostFieldsFor } from "../../lib/strip-costs.js";
 
 export class RefundsController {
@@ -20,6 +20,16 @@ export class RefundsController {
         await this.service.get(idParam.parse(req.params.id)),
       ),
     );
+  };
+
+  passwordStatus = async (_req: Request, res: Response) => {
+    res.json(await this.service.refundPasswordStatus());
+  };
+
+  setPassword = async (req: Request, res: Response) => {
+    const { password } = refundPasswordInput.parse(req.body);
+    await this.service.setRefundPassword(password);
+    res.status(204).end();
   };
 
   quantities = async (req: Request, res: Response) => {

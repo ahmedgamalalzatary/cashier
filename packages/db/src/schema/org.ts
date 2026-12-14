@@ -93,3 +93,22 @@ export const adminBranches = mysqlTable(
     index("admin_branches_branch_idx").on(table.branchId),
   ],
 );
+
+/**
+ * Settings an admin keeps for one branch, set in the shop app and uploaded
+ * like the branch's other data. One row per branch.
+ */
+export const branchSettings = mysqlTable(
+  "branch_settings",
+  {
+    branchId: branchColumn(),
+    id: id().primaryKey(),
+    /** bcrypt hash of the password a cashier must type for every refund. */
+    refundPasswordHash: varchar("refund_password_hash", { length: 100 }),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("branch_settings_branch_id_uidx").on(table.branchId, table.id),
+    uniqueIndex("branch_settings_branch_uidx").on(table.branchId),
+  ],
+);

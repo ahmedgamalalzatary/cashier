@@ -1,4 +1,5 @@
 import type { AuthUser } from "@cashier/shared";
+import bcrypt from "bcryptjs";
 import { requestFingerprint as hashRequest } from "../../lib/request-fingerprint.js";
 import { transactionWithDeadlockRetry } from "../../lib/deadlock-retry.js";
 import { HttpError } from "@cashier/server-core";
@@ -96,8 +97,61 @@ const isDuplicateEntry = (error: unknown) =>
   "code" in error &&
   (error as { code?: unknown }).code === "ER_DUP_ENTRY";
 
+const MAX_WRONG_PASSWORDS = 5;
+const WRONG_PASSWORD_WINDOW_MS = 15 * 60_000;
+
 export class RefundsService {
-  constructor(private repo: RefundsRepository) {}
+  /** Wrong refund passwords per cashier, so a short code cannot be guessed. */
+  private wrongPasswords = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private repo: RefundsRepository,
+    private comparePassword: (password: string, hash: string) => Promise<boolean> = bcrypt.compare,
+    private now: () => number = Date.now,
+  ) {}
+
+  async refundPasswordStatus() {
+    return { isSet: Boolean(await this.repo.refundPasswordHash()) };
+  }
+
+  async setRefundPassword(password: string) {
+    await this.repo.saveRefundPasswordHash(await bcrypt.hash(password, 10));
+  }
+
+  /**
+   * A cashier types the admin's refund password on every refund. Checked
+   * before anything is locked or written, so a wrong one changes nothing.
+   */
+  private async assertRefundPassword(
+    cashierId: string,
+    password: string | undefined,
+  ) {
+    const now = this.now();
+    let wrong = this.wrongPasswords.get(cashierId);
+    if (wrong && wrong.resetAt <= now) {
+      this.wrongPasswords.delete(cashierId);
+      wrong = undefined;
+    }
+    if (wrong && wrong.count >= MAX_WRONG_PASSWORDS)
+      throw new HttpError(
+        429,
+        "محاولات خاطئة كثيرة لكلمة سر المرتجع؛ انتظر ربع ساعة أو اطلب من المدير تسجيل المرتجع",
+      );
+    const hash = await this.repo.refundPasswordHash();
+    if (!hash)
+      throw new HttpError(
+        409,
+        "لم يحدد المدير كلمة سر المرتجع بعد؛ اطلب منه تحديدها من صفحة المرتجعات",
+      );
+    if (!password || !(await this.comparePassword(password, hash))) {
+      this.wrongPasswords.set(cashierId, {
+        count: (wrong?.count ?? 0) + 1,
+        resetAt: wrong?.resetAt ?? now + WRONG_PASSWORD_WINDOW_MS,
+      });
+      throw new HttpError(403, "كلمة سر المرتجع غير صحيحة");
+    }
+    this.wrongPasswords.delete(cashierId);
+  }
 
   list() {
     return this.repo.list();
@@ -118,6 +172,8 @@ export class RefundsService {
   async create(input: RefundInput, actor: AuthUser) {
     const cashierId = actor.id;
     const isAdminRefund = actor.role === "admin";
+    if (!isAdminRefund)
+      await this.assertRefundPassword(cashierId, input.adminPassword);
     const requestFingerprint = fingerprint(input);
     let refundId: string;
     try {

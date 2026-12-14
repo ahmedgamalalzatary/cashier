@@ -6,7 +6,9 @@ import {
 } from "@cashier/db";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@cashier/db";
+import { randomUUID } from "node:crypto";
 import {
+  branchSettings,
   items,
   orderLineAllocations,
   orderLines,
@@ -23,6 +25,23 @@ import { InventoryTransaction } from "../inventory/inventory.service.js";
 
 export class RefundsRepository {
   constructor(private db: Db) {}
+
+  async refundPasswordHash() {
+    const [row] = await this.db
+      .select({ hash: branchSettings.refundPasswordHash })
+      .from(branchSettings)
+      .where(branchCondition(branchSettings));
+    return row?.hash ?? null;
+  }
+
+  async saveRefundPasswordHash(hash: string) {
+    await this.db
+      .insert(branchSettings)
+      .values(branchValues({ id: randomUUID(), refundPasswordHash: hash }))
+      .onDuplicateKeyUpdate({
+        set: { refundPasswordHash: hash, updatedAt: new Date() },
+      });
+  }
 
   transaction<T>(
     fn: (

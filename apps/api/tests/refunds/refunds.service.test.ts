@@ -1,8 +1,12 @@
 import { testId } from "@cashier/shared/test-support";
+import bcrypt from "bcryptjs";
 import { describe, expect, it, vi } from "vitest";
 import type { AuthUser } from "@cashier/shared";
 import type { RefundsRepository } from "../../src/modules/refunds/refunds.repository.js";
 import { RefundsService } from "../../src/modules/refunds/refunds.service.js";
+
+const REFUND_PASSWORD = "4321";
+const REFUND_PASSWORD_HASH = bcrypt.hashSync(REFUND_PASSWORD, 4);
 
 const cashierActor: AuthUser = {
   id: testId(9),
@@ -58,6 +62,7 @@ function repoForCreate(tx: Record<string, unknown>) {
       run(tx, { receive: vi.fn(async () => ({ batchId: testId(1) })) }),
     ),
     findByClientRequestId: vi.fn(async () => undefined),
+    refundPasswordHash: vi.fn(async () => REFUND_PASSWORD_HASH),
     find: vi.fn(async () => ({ id: testId(55) })),
     listLines: vi.fn(async () => []),
   } as unknown as RefundsRepository;
@@ -68,7 +73,109 @@ const refundInput = {
   orderId: testId(10),
   reason: "طلب العميل",
   lines: [{ orderLineId: testId(1), quantity: 2, stockAction: null }],
+  adminPassword: REFUND_PASSWORD,
 };
+
+describe("RefundsService refund password", () => {
+  it("refuses every cashier refund until an admin sets the password", async () => {
+    const repo = repoForCreate(txForCreate());
+    (repo as unknown as { refundPasswordHash: () => Promise<null> }).refundPasswordHash =
+      vi.fn(async () => null);
+
+    await expect(
+      new RefundsService(repo).create(refundInput, cashierActor),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(repo.transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a wrong password", "0000"],
+    ["no password", undefined],
+  ])("refuses a cashier refund with %s and changes nothing", async (_case, adminPassword) => {
+    const repo = repoForCreate(txForCreate());
+
+    await expect(
+      new RefundsService(repo).create({ ...refundInput, adminPassword }, cashierActor),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(repo.transaction).not.toHaveBeenCalled();
+  });
+
+  it("locks a cashier out after five wrong passwords, even for the right one", async () => {
+    let now = 0;
+    const service = new RefundsService(
+      repoForCreate(txForCreate()),
+      bcrypt.compare,
+      () => now,
+    );
+    for (let attempt = 0; attempt < 5; attempt++)
+      await expect(
+        service.create({ ...refundInput, adminPassword: "0000" }, cashierActor),
+      ).rejects.toMatchObject({ status: 403 });
+
+    await expect(service.create(refundInput, cashierActor)).rejects.toMatchObject({
+      status: 429,
+    });
+    now += 15 * 60_000;
+    await expect(service.create(refundInput, cashierActor)).resolves.toBeDefined();
+  });
+
+  it("forgives earlier wrong passwords once the right one is typed", async () => {
+    const service = new RefundsService(repoForCreate(txForCreate()));
+    for (let attempt = 0; attempt < 4; attempt++)
+      await expect(
+        service.create({ ...refundInput, adminPassword: "0000" }, cashierActor),
+      ).rejects.toMatchObject({ status: 403 });
+    await service.create(refundInput, cashierActor);
+    for (let attempt = 0; attempt < 4; attempt++)
+      await expect(
+        service.create({ ...refundInput, adminPassword: "0000" }, cashierActor),
+      ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("records a cashier refund with the right password", async () => {
+    const repo = repoForCreate(txForCreate());
+
+    await expect(
+      new RefundsService(repo).create(refundInput, cashierActor),
+    ).resolves.toMatchObject({ id: testId(55) });
+  });
+
+  it("never asks an admin for it", async () => {
+    const repo = repoForCreate(txForCreate());
+
+    await new RefundsService(repo).create(
+      { ...refundInput, adminPassword: undefined },
+      adminActor,
+    );
+    expect(repo.refundPasswordHash).not.toHaveBeenCalled();
+  });
+
+  it("stores only a hash that the new password matches", async () => {
+    const saveRefundPasswordHash = vi.fn(async () => undefined);
+    const repo = {
+      ...repoForCreate(txForCreate()),
+      saveRefundPasswordHash,
+    } as unknown as RefundsRepository;
+
+    await new RefundsService(repo).setRefundPassword("9876");
+
+    const [hash] = saveRefundPasswordHash.mock.calls[0] as unknown as [string];
+    expect(hash).not.toContain("9876");
+    expect(await bcrypt.compare("9876", hash)).toBe(true);
+  });
+
+  it("tells an admin whether a password is set", async () => {
+    const repo = repoForCreate(txForCreate());
+    await expect(new RefundsService(repo).refundPasswordStatus()).resolves.toEqual({
+      isSet: true,
+    });
+    (repo as unknown as { refundPasswordHash: () => Promise<null> }).refundPasswordHash =
+      vi.fn(async () => null);
+    await expect(new RefundsService(repo).refundPasswordStatus()).resolves.toEqual({
+      isSet: false,
+    });
+  });
+});
 
 describe("RefundsService.create discount-share math", () => {
   it("splits a discounted total across lines in line-id order", async () => {

@@ -109,3 +109,34 @@ describe("refund controller wiring", () => {
     expect(missingOrder.status).toBe(404);
   });
 });
+
+describe("refund password routes", () => {
+  const service = () =>
+    ({
+      refundPasswordStatus: vi.fn(async () => ({ isSet: false })),
+      setRefundPassword: vi.fn(async () => undefined),
+    }) as unknown as RefundsService & {
+      setRefundPassword: ReturnType<typeof vi.fn>;
+    };
+
+  it("keeps the password routes for admins only", async () => {
+    const app = appWithStubs(new RealRefundsController(service()), "cashier");
+    await request(app).get("/password").expect(403);
+    await request(app).put("/password").send({ password: "1234" }).expect(403);
+  });
+
+  it("lets an admin read whether it is set and set a new one", async () => {
+    const stub = service();
+    const app = appWithStubs(new RealRefundsController(stub), "admin");
+    await request(app).get("/password").expect(200, { isSet: false });
+    await request(app).put("/password").send({ password: "1234" }).expect(204);
+    expect(stub.setRefundPassword).toHaveBeenCalledWith("1234");
+  });
+
+  it("refuses a password shorter than four characters", async () => {
+    const stub = service();
+    const app = appWithStubs(new RealRefundsController(stub), "admin");
+    await request(app).put("/password").send({ password: "12" }).expect(400);
+    expect(stub.setRefundPassword).not.toHaveBeenCalled();
+  });
+});
