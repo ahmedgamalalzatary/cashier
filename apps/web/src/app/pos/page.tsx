@@ -556,7 +556,7 @@ export default function PosPage() {
                 </p>
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
                 {catalogSource === "local"
                   ? visibleLocalProducts.map((product) => (
                       <button
@@ -570,10 +570,10 @@ export default function PosPage() {
                           );
                           setError("");
                         }}
-                        className="flex min-h-[6.5rem] flex-col justify-between rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary hover:shadow-md"
+                        className="flex min-h-[4.5rem] flex-col justify-between rounded-xl border border-line bg-surface px-3 py-2 text-start transition hover:border-primary hover:shadow-md"
                       >
                         <div>
-                          <p className="font-bold">{product.name}</p>
+                          <p className="text-sm font-bold leading-snug">{product.name}</p>
                           <p className="text-xs text-muted">
                             {product.stockUnit}
                           </p>
@@ -582,7 +582,7 @@ export default function PosPage() {
                             if (!stock) return null;
                             const qty = Number(stock.quantity);
                             return (
-                              <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+                              <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
                                 <span className="tnum">
                                   المتاح:{" "}
                                   {qty.toLocaleString("ar-EG", {
@@ -599,7 +599,7 @@ export default function PosPage() {
                             );
                           })()}
                         </div>
-                        <p className="mt-3 inline-flex w-fit rounded-lg bg-primary/10 px-2.5 py-1 font-bold text-primary">
+                        <p className="mt-1.5 inline-flex w-fit rounded-md bg-primary/10 px-2 py-0.5 text-sm font-bold text-primary">
                           {formatMoney(product.sellingPrice)}
                         </p>
                       </button>
@@ -609,15 +609,15 @@ export default function PosPage() {
                         type="button"
                         key={product.externalId}
                         onClick={() => setSelecting(product)}
-                        className="flex min-h-[6.5rem] flex-col justify-between rounded-2xl border border-line bg-surface p-4 text-start transition hover:border-primary hover:shadow-md"
+                        className="flex min-h-[4.5rem] flex-col justify-between rounded-xl border border-line bg-surface px-3 py-2 text-start transition hover:border-primary hover:shadow-md"
                       >
                         <div>
-                          <p className="font-bold">{product.nameAr}</p>
+                          <p className="text-sm font-bold leading-snug">{product.nameAr}</p>
                           <p className="text-xs text-muted" dir="ltr">
                             {product.nameEn}
                           </p>
                         </div>
-                        <p className="mt-3 inline-flex w-fit rounded-lg bg-primary/10 px-2.5 py-1 font-bold text-primary">
+                        <p className="mt-1.5 inline-flex w-fit rounded-md bg-primary/10 px-2 py-0.5 text-sm font-bold text-primary">
                           {formatMoney(catalogTilePrice(product, nowMs))}
                         </p>
                       </button>
