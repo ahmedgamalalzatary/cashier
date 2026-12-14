@@ -263,13 +263,16 @@ describe("refunds.create retries after a deadlock", () => {
             run(tx, { receive: vi.fn().mockResolvedValue({ batchId: testId(3) }) }),
         ),
       findByClientRequestId: vi.fn(async () => stored),
+      // a cashier refund carries the admin's refund password
+      refundPasswordHash: vi.fn(async () => "stored-hash"),
       find: vi.fn().mockResolvedValue({ id: testId(7) }),
       listLines: vi.fn().mockResolvedValue([]),
     } as unknown as RefundsRepository & { transaction: ReturnType<typeof vi.fn> };
 
-    const refund = await new RefundsService(repo).create(
+    const refund = await new RefundsService(repo, async () => true).create(
       {
         clientRequestId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        adminPassword: "4321",
         orderId: testId(1),
         reason: "تلف",
         lines: [
