@@ -189,3 +189,80 @@ describe("AuthService login outcomes", () => {
     });
   });
 });
+
+describe("AuthService fresh online admins on a PC", () => {
+  const BRANCH = "019a1234-5678-7000-8000-000000000001";
+  const admin = activeUser({ role: "admin", branchId: null, isSuperAdmin: true });
+
+  it("pulls the accounts once and retries when an admin is not on the PC yet", async () => {
+    const findByUsername = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(admin);
+    const refreshAccounts = vi.fn(async () => undefined);
+    const service = new AuthService(
+      { findByUsername } as unknown as AuthRepository,
+      JWT_SECRET,
+      async () => true,
+      BRANCH,
+      refreshAccounts,
+    );
+    await expect(
+      service.login({ username: "cashier", password: "secret123", role: "admin" }),
+    ).resolves.toMatchObject({ user: { role: "admin" } });
+    expect(refreshAccounts).toHaveBeenCalledOnce();
+    expect(findByUsername).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries an admin newly assigned to this PC's branch", async () => {
+    const isAdminAssigned = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const refreshAccounts = vi.fn(async () => undefined);
+    const service = new AuthService(
+      {
+        findByUsername: async () => ({ ...admin, isSuperAdmin: false }),
+        isAdminAssigned,
+      } as unknown as AuthRepository,
+      JWT_SECRET,
+      async () => true,
+      BRANCH,
+      refreshAccounts,
+    );
+    await expect(
+      service.login({ username: "cashier", password: "secret123", role: "admin" }),
+    ).resolves.toMatchObject({ user: { role: "admin" } });
+    expect(refreshAccounts).toHaveBeenCalledOnce();
+  });
+
+  it("never pulls accounts for a cashier login", async () => {
+    const refreshAccounts = vi.fn(async () => undefined);
+    const service = new AuthService(
+      { findByUsername: async () => undefined } as unknown as AuthRepository,
+      JWT_SECRET,
+      async () => false,
+      BRANCH,
+      refreshAccounts,
+    );
+    await expect(
+      service.login({ username: "x", password: "secret123", role: "cashier" }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(refreshAccounts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the 401 when the pull fails, without leaking why", async () => {
+    const service = new AuthService(
+      { findByUsername: async () => undefined } as unknown as AuthRepository,
+      JWT_SECRET,
+      async () => false,
+      BRANCH,
+      async () => {
+        throw new Error("offline");
+      },
+    );
+    await expect(
+      service.login({ username: "x", password: "secret123", role: "admin" }),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+});

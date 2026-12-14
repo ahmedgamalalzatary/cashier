@@ -16,6 +16,7 @@ import { prepareDesktopDatabase } from "./upgrade.js";
 import { runAutoCloseLoop } from "../modules/shifts/auto-close.js";
 import {
   applyDeviceAccounts,
+  createAccountsPuller,
   DeviceUnlinkedError,
   requestDeviceAccounts,
   runAccountsLoop,
@@ -124,6 +125,25 @@ export async function startDesktopApi(
     };
     const backup=createBackupClient(db,path.dirname(settingsFile),uploadOptions,onUnlinked);
     const runUpload=()=>backup.uploadNow();
+    const pullAccounts = async () => {
+      const snapshot = await requestDeviceAccounts({
+        apiUrl: onlineApiUrl,
+        branchId,
+        deviceToken,
+        appVersion: manifest.version,
+        signal: workerShutdown.signal,
+      });
+      workerShutdown.signal.throwIfAborted();
+      await applyDeviceAccounts(db, branchId, snapshot);
+    };
+    const pullAccountsNow = createAccountsPuller(async () => {
+      try {
+        await pullAccounts();
+      } catch (error) {
+        if (error instanceof DeviceUnlinkedError) onUnlinked(error.message);
+        throw error;
+      }
+    });
     const app = createApp(db, {
       jwtSecret: environment.JWT_SECRET,
       corsOrigins: environment.CORS_ORIGIN,
@@ -131,6 +151,7 @@ export async function startDesktopApi(
       branchId,
       uploadNow: runUpload,
       resendAll: backup.resendAll,
+      refreshAccounts: pullAccountsNow,
     });
     server = await new Promise<Server>((resolve, reject) => {
       const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
@@ -145,17 +166,7 @@ export async function startDesktopApi(
     });
     // Network availability never gates serving the local cache. A freshly
     // linked PC receives its first admin accounts as this first pull completes.
-    accountsWorker = runAccountsLoop(async () => {
-      const snapshot = await requestDeviceAccounts({
-        apiUrl: onlineApiUrl,
-        branchId,
-        deviceToken,
-        appVersion: manifest.version,
-        signal: workerShutdown.signal,
-      });
-      workerShutdown.signal.throwIfAborted();
-      await applyDeviceAccounts(db, branchId, snapshot);
-    }, workerShutdown.signal, error => {
+    accountsWorker = runAccountsLoop(pullAccounts, workerShutdown.signal, error => {
       if (error instanceof DeviceUnlinkedError) onUnlinked(error.message);
       else console.error("Accounts pull failed; cached accounts are unchanged.");
     });

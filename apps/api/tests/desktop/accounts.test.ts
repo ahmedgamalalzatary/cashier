@@ -4,6 +4,7 @@ import {
   requestDeviceAccounts,
   runAccountsLoop,
   DeviceUnlinkedError,
+  createAccountsPuller,
 } from "../../src/desktop/accounts.js";
 
 const branchId = "019a1234-5678-7000-8000-000000000001";
@@ -220,5 +221,46 @@ describe("accounts worker", () => {
     expect(pulls).toBe(1);
     expect(errors).toHaveLength(1);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("createAccountsPuller", () => {
+  it("shares one pull between logins that fail at the same moment", async () => {
+    let finish: () => void = () => undefined;
+    const pull = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const pullNow = createAccountsPuller(pull);
+    const first = pullNow();
+    const second = pullNow();
+    finish();
+    await Promise.all([first, second]);
+    expect(pull).toHaveBeenCalledOnce();
+  });
+
+  it("skips a pull right after the last one, then pulls again later", async () => {
+    let now = 1_000;
+    const pull = vi.fn(async () => undefined);
+    const pullNow = createAccountsPuller(pull, () => now, 3_000);
+    await pullNow();
+    now += 1_000;
+    await pullNow();
+    expect(pull).toHaveBeenCalledOnce();
+    now += 3_000;
+    await pullNow();
+    expect(pull).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes a failed pull to its caller and lets the next one try", async () => {
+    let now = 0;
+    const pull = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(undefined);
+    const pullNow = createAccountsPuller(pull, () => now, 3_000);
+    await expect(pullNow()).rejects.toThrow("offline");
+    now += 10;
+    await expect(pullNow()).resolves.toBeUndefined();
+    expect(pull).toHaveBeenCalledTimes(2);
   });
 });

@@ -224,3 +224,30 @@ export async function runAccountsLoop(
     });
   }
 }
+
+/**
+ * The on-demand pull a failed admin login asks for. Logins failing together
+ * share one request, and right after a good pull the cached accounts are
+ * already current, so repeated wrong passwords never hammer online.
+ */
+export function createAccountsPuller(
+  pull: () => Promise<unknown>,
+  now: () => number = Date.now,
+  minGapMs = 3_000,
+) {
+  let running: Promise<void> | undefined;
+  let lastSuccess = Number.NEGATIVE_INFINITY;
+  return async () => {
+    if (running) return running;
+    if (now() - lastSuccess < minGapMs) return;
+    running = (async () => {
+      try {
+        await pull();
+        lastSuccess = now();
+      } finally {
+        running = undefined;
+      }
+    })();
+    return running;
+  };
+}

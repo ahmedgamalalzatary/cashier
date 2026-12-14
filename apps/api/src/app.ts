@@ -44,6 +44,8 @@ export type AppOptions = {
   uploadNow?: () => Promise<{ uploaded: number; pending: number }>;
   /** Desktop only: the admin recovery tool that queues everything again. */
   resendAll?: () => Promise<{ queued: number }>;
+  /** Desktop only: pulls the online admin accounts now (a failed admin login). */
+  refreshAccounts?: () => Promise<void>;
 };
 
 export function createApp(
@@ -55,6 +57,7 @@ export function createApp(
     branchId,
     uploadNow,
     resendAll,
+    refreshAccounts,
   }: AppOptions,
 ) {
   const app = express();
@@ -72,7 +75,7 @@ export function createApp(
     res.json({ ok: true });
   });
 
-  app.use("/api/auth", createAuthModule(db, jwtSecret, branchId));
+  app.use("/api/auth", createAuthModule(db, jwtSecret, branchId, refreshAccounts));
   app.use(
     "/api/branches",
     authenticate(db, jwtSecret, branchId),
