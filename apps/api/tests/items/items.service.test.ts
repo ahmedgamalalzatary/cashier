@@ -108,6 +108,7 @@ function txWithItem(
     findByIdForUpdate: vi.fn(async () => item),
     hasStockHistory: vi.fn(async () => false),
     hasActiveRecipeReferences: vi.fn(async () => false),
+    isRecipeOutput: vi.fn(async () => false),
     update: vi.fn(async () => undefined),
     deactivate: vi.fn(async () => undefined),
     ...overrides,
@@ -208,6 +209,38 @@ describe("ItemsService update guards", () => {
         service.update(testId(5), { stockUnit: "جم" } as never),
       ).rejects.toMatchObject({ status: 409 });
     }
+  });
+
+  it("lets the item type change after stock history or recipe links", async () => {
+    const { service, tx } = serviceWithItem(storedRaw(), {
+      hasStockHistory: vi.fn(async () => true),
+      hasActiveRecipeReferences: vi.fn(async () => true),
+    });
+    await service.update(testId(5), { type: "resale", sellingPrice: 20 } as never);
+    expect(tx.update).toHaveBeenCalledWith(testId(5), {
+      type: "resale",
+      sellingPrice: 20,
+    });
+  });
+
+  it("keeps a recipe's output item prepared", async () => {
+    const prepared = { ...storedRaw(), type: "prepared" };
+    const { service, tx } = serviceWithItem(prepared, {
+      isRecipeOutput: vi.fn(async () => true),
+    });
+    await expect(
+      service.update(testId(5), { type: "raw" } as never),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it("lets a prepared item with no recipe become an ingredient", async () => {
+    const prepared = { ...storedRaw(), type: "prepared" };
+    const { service, tx } = serviceWithItem(prepared, {
+      hasStockHistory: vi.fn(async () => true),
+    });
+    await service.update(testId(5), { type: "raw" } as never);
+    expect(tx.update).toHaveBeenCalledWith(testId(5), { type: "raw", sellingPrice: null });
   });
 
   it("nulls the selling price when leaving resale", async () => {

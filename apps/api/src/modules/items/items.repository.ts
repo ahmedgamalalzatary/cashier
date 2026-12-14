@@ -175,6 +175,16 @@ export class ItemsRepository {
     return Boolean(row);
   }
 
+  // any preparation recipe, active or not: a stopped recipe can be turned back on
+  async isRecipeOutput(itemId: string) {
+    const [row] = await this.db
+      .select({ id: recipes.id })
+      .from(recipes)
+      .where(branchCondition(recipes, eq(recipes.outputItemId, itemId)))
+      .limit(1);
+    return Boolean(row);
+  }
+
   async nextItemCode() {
     // a locking read: under REPEATABLE READ a plain SELECT would return the
     // transaction's snapshot, so two concurrent creates would pick the same code

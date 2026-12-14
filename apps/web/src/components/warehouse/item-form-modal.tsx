@@ -248,7 +248,6 @@ export function ItemFormModal({
             label="نوع الصنف"
             value={form.type}
             onChange={set("type")}
-            disabled={stockMeaningLocked}
           >
             {typeOptions.map((option) => (
               <option key={option.value} value={option.value}>
@@ -280,7 +279,7 @@ export function ItemFormModal({
         )}
         {stockMeaningLocked && (
           <p className="text-xs text-muted">
-            لا يمكن تغيير نوع الصنف أو وحدة المخزون بعد تسجيل حركة مخزون.
+            لا يمكن تغيير وحدة المخزون بعد تسجيل حركة مخزون.
           </p>
         )}
         <div className="rounded-xl border border-line bg-paper/55 p-4">

@@ -88,17 +88,29 @@ export class ItemsService {
         throw new HttpError(400, "سعر البيع متاح فقط لصنف إعادة البيع");
       }
 
-      const changesStockMeaning =
-        (data.stockUnit !== undefined && data.stockUnit !== item.stockUnit) ||
-        (data.type !== undefined && data.type !== item.type);
+      // the stock unit gives every stored quantity its meaning, so it is frozen
+      // once quantities exist; the type is only the item's role (ingredient,
+      // resale, prepared) and stock math never reads it
+      const changesStockUnit =
+        data.stockUnit !== undefined && data.stockUnit !== item.stockUnit;
       if (
-        changesStockMeaning &&
+        changesStockUnit &&
         ((await repo.hasStockHistory(id)) ||
           (await repo.hasActiveRecipeReferences(id)))
       ) {
         throw new HttpError(
           409,
-          "لا يمكن تغيير نوع الصنف أو وحدة المخزون بعد تسجيل حركة مخزون أو ربطه بوصفة نشطة",
+          "لا يمكن تغيير وحدة المخزون بعد تسجيل حركة مخزون أو ربطه بوصفة نشطة",
+        );
+      }
+      if (
+        item.type === "prepared" &&
+        resultingType !== "prepared" &&
+        (await repo.isRecipeOutput(id))
+      ) {
+        throw new HttpError(
+          409,
+          "الصنف ناتج وصفة تحضير؛ غيّر ناتج الوصفة أو احذفها أولاً",
         );
       }
       await repo.update(
