@@ -119,6 +119,8 @@ export const orderLines = mysqlTable(
       .notNull()
       .default("0"),
     hasStockDeficit: boolean("has_stock_deficit").notNull().default(false),
+    /** For whoever makes it; printed under the line on the kitchen ticket. */
+    note: varchar("note", { length: 200 }),
   },
   (table) => [
     uniqueIndex("order_lines_branch_id_uidx").on(table.branchId, table.id),
@@ -201,5 +203,24 @@ export const orderLineModifiers = mysqlTable(
       table.orderLineId,
       table.externalModifierOptionId,
     ),
+  ],
+);
+
+/**
+ * Ready-made line notes ("بدون سكر") an admin keeps for the branch; the
+ * cashier taps one instead of typing it.
+ */
+export const notePresets = mysqlTable(
+  "note_presets",
+  {
+    branchId: branchColumn(),
+    id: id().primaryKey(),
+    text: varchar("text", { length: 100 }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("note_presets_branch_id_uidx").on(table.branchId, table.id),
+    uniqueIndex("note_presets_branch_text_uidx").on(table.branchId, table.text),
   ],
 );

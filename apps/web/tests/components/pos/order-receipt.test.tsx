@@ -48,6 +48,7 @@ const order: OrderDetail = {
       lineSubtotal: "80.00",
       totalCost: "20.00",
       hasStockDeficit: false,
+      note: null,
       refundedQuantity: "0.000",
       modifiers: [
         {
@@ -77,6 +78,7 @@ const order: OrderDetail = {
       lineSubtotal: "25.00",
       totalCost: "12.00",
       hasStockDeficit: false,
+      note: null,
       refundedQuantity: "0.000",
       modifiers: [],
       allocations: [],
@@ -248,5 +250,34 @@ describe("kitchen note privacy", () => {
     );
     expect(html).not.toContain("بدون سكر");
     expect(html).not.toContain("ملاحظة");
+  });
+});
+
+describe("line notes", () => {
+  const noted = {
+    ...order,
+    lines: order.lines.map((line, index) =>
+      index === 0 ? { ...line, note: "بدون سكر · ثلج زيادة" } : line,
+    ),
+  };
+
+  it("prints each line's note under that line on the kitchen ticket", () => {
+    const html = renderToStaticMarkup(
+      <KitchenTicket order={noted} printedAt={printedAt} />,
+    );
+    expect(html).toContain("بدون سكر · ثلج زيادة");
+    // inside the item's own row, not as a separate block after the table
+    const firstRow = html.slice(
+      html.indexOf(order.lines[0]!.productName),
+      html.indexOf("</tr>", html.indexOf(order.lines[0]!.productName)),
+    );
+    expect(firstRow).toContain("بدون سكر · ثلج زيادة");
+  });
+
+  it("never prints line notes on the customer receipt", () => {
+    const html = renderToStaticMarkup(
+      <CustomerReceipt order={noted} printedAt={printedAt} />,
+    );
+    expect(html).not.toContain("بدون سكر");
   });
 });

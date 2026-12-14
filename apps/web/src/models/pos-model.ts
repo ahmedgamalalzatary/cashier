@@ -20,6 +20,8 @@ export type PosCartLine = {
   quantity: number;
   unitPrice: string;
   modifiers: PosModifierSelection[];
+  /** For whoever makes it; printed under the line on the kitchen ticket. */
+  note?: string;
 } & (
   | { type: "item"; itemId: string }
   | {
@@ -238,6 +240,50 @@ export function addCatalogSelection(
   ];
 }
 
+// A noted line keys apart from the plain one, so adding the same product again
+// starts a plain line instead of growing the noted one.
+const NOTE_MARK = "#note:";
+const plainKey = (key: string) => key.split(NOTE_MARK)[0]!;
+
+/**
+ * Gives one cart line its note (blank clears it). A line that ends up the same
+ * as another, product and note alike, is merged into that one.
+ */
+export function setCartLineNote(
+  cart: PosCartLine[],
+  key: string,
+  note: string,
+) {
+  const line = cart.find((candidate) => candidate.key === key);
+  if (!line) return cart;
+  const trimmed = note.trim();
+  const nextKey = trimmed
+    ? `${plainKey(key)}${NOTE_MARK}${trimmed}`
+    : plainKey(key);
+  if (nextKey === key) return cart;
+  const twin = cart.find((candidate) => candidate.key === nextKey);
+  if (twin)
+    return cart.flatMap((candidate) =>
+      candidate.key === key
+        ? []
+        : candidate.key === nextKey
+          ? [
+              {
+                ...candidate,
+                quantity: Math.min(999, candidate.quantity + line.quantity),
+              },
+            ]
+          : [candidate],
+    );
+  return cart.map((candidate) => {
+    if (candidate.key !== key) return candidate;
+    const next = { ...candidate, key: nextKey };
+    if (trimmed) next.note = trimmed;
+    else delete next.note;
+    return next;
+  });
+}
+
 export function setCartLineQuantity(
   cart: PosCartLine[],
   key: string,
@@ -354,15 +400,16 @@ export function orderPayload(
   cart: PosCartLine[],
   discount: DiscountSelection,
   cashReceived: number,
-  kitchenNote = "",
 ) {
   return {
-    lines: cart.map((line) =>
-      line.type === "item"
+    lines: cart.map((line) => {
+      const note = line.note?.trim() ? { note: line.note.trim() } : {};
+      return line.type === "item"
         ? {
             type: "item" as const,
             itemId: line.itemId,
             quantity: line.quantity,
+            ...note,
           }
         : {
             type: "external_product" as const,
@@ -373,15 +420,14 @@ export function orderPayload(
               externalModifierOptionId: modifier.externalModifierOptionId,
               quantity: modifier.quantity,
             })),
-          },
-    ),
+            ...note,
+          };
+    }),
     discount:
       discount.type === null
         ? null
         : { type: discount.type, value: discount.value },
     cashReceived,
-    /** Printed on the kitchen ticket only; blank means no note. */
-    kitchenNote: kitchenNote.trim() || null,
   };
 }
 

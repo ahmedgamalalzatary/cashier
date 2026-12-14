@@ -82,18 +82,27 @@ function canonicalModifiers(modifiers: Extract<OrderLineInput, { type: "external
   );
 }
 
+// The same product with a different note is a different line for the kitchen.
+// A line without a note keeps the key (and fingerprint) it had before notes.
 function lineKey(line: OrderLineInput) {
-  if (line.type === "item") return JSON.stringify({ type: "item", item: line.itemId });
+  const note = line.note ? { note: line.note } : {};
+  if (line.type === "item")
+    return JSON.stringify({ type: "item", item: line.itemId, ...note });
   return JSON.stringify({
     product: line.externalProductId,
     size: line.externalSizeId,
     modifiers: canonicalModifiers(line.modifiers),
+    ...note,
   });
 }
 
 function normalizeLines(lines: OrderLineInput[]) {
   const combined = new Map<string, OrderLineInput>();
-  for (const line of lines) {
+  for (const entry of lines) {
+    // a blank note is no note
+    const { note: rawNote, ...rest } = entry;
+    const note = rawNote?.trim();
+    const line = (note ? { ...rest, note } : rest) as OrderLineInput;
     const normalized = line.type === "item" ? { ...line } : { ...line, modifiers: canonicalModifiers(line.modifiers) };
     const key = lineKey(normalized);
     const existing = combined.get(key);
@@ -189,13 +198,14 @@ export class OrdersService {
               quantityText: line.quantity.toFixed(3), unitPrice: item.sellingPrice,
               lineSubtotal: formatScaled(stringToScaled(item.sellingPrice, 2) * BigInt(line.quantity), 2),
               modifiers: [], consumptions: [{ itemId: item.id, itemName: item.name, quantity: line.quantity.toFixed(3) }],
+              note: line.note ?? null,
             };
           }
           const product = productsById.get(line.externalProductId);
           if (!product) {
             throw new HttpError(404, "المنتج الخارجي غير موجود");
           }
-          return { ...calculateExternalOrderLine(product, line, now.getTime()), type: "external_product" as const, itemId: null };
+          return { ...calculateExternalOrderLine(product, line, now.getTime()), type: "external_product" as const, itemId: null, note: line.note ?? null };
         });
 
         const stockItemIds = calculated.flatMap((line) =>
@@ -275,6 +285,7 @@ export class OrdersService {
             lineSubtotal: line.lineSubtotal,
             totalCost: "0.00",
             hasStockDeficit: false,
+            note: line.note,
           });
           for (const modifier of line.modifiers) {
             await repo.createLineModifier({ orderLineId: lineId, ...modifier });

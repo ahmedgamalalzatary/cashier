@@ -12,6 +12,13 @@ const money = z.coerce
     message: "المبلغ يقبل خانتين عشريتين كحد أقصى",
   });
 
+/** For whoever makes the line; printed under it on the kitchen ticket. */
+const lineNote = z
+  .string()
+  .trim()
+  .max(200, { message: "ملاحظة الصنف لا تتجاوز 200 حرف" })
+  .nullish();
+
 const externalProductLine = z
   .object({
     type: z.literal("external_product"),
@@ -26,6 +33,7 @@ const externalProductLine = z
         }),
       )
       .max(100),
+    note: lineNote,
   })
   .strict()
   .refine(
@@ -62,6 +70,7 @@ export const orderInput = z.object({
             type: z.literal("item"),
             itemId: z.string().uuid(),
             quantity: z.coerce.number().int().positive().max(999),
+            note: lineNote,
           })
           .strict(),
       ]),

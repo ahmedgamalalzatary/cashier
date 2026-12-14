@@ -541,6 +541,73 @@ describe("OrdersService kitchen note", () => {
   });
 });
 
+describe("OrdersService line notes", () => {
+  it("saves each line's note trimmed, and none when it is blank or missing", async () => {
+    const tx = txForCreate();
+    await new OrdersService(repoForCreate(tx)).create(
+      {
+        ...orderInput,
+        cashReceived: 100,
+        lines: [
+          { ...line(1), note: "  بدون سكر  " },
+          { ...line(1, [{ externalModifierOptionId: 2, quantity: 1 }]), note: "   " },
+          line(1, [{ externalModifierOptionId: 1, quantity: 1 }]),
+        ],
+      },
+      cashierActor,
+    );
+    const notes = tx.createLine.mock.calls.map(
+      ([saved]: [{ note?: string | null }]) => saved.note,
+    );
+    expect(notes.sort()).toEqual([null, null, "بدون سكر"].sort());
+  });
+
+  it("keeps the same product with different notes on separate lines", async () => {
+    const tx = txForCreate();
+    await new OrdersService(repoForCreate(tx)).create(
+      {
+        ...orderInput,
+        cashReceived: 100,
+        lines: [
+          { ...line(1), note: "بدون سكر" },
+          { ...line(1), note: "سكر زيادة" },
+          { ...line(1), note: "بدون سكر" },
+        ],
+      },
+      cashierActor,
+    );
+    expect(tx.createLine).toHaveBeenCalledTimes(2);
+    expect(tx.createLine).toHaveBeenCalledWith(
+      expect.objectContaining({ note: "بدون سكر", quantity: "2.000" }),
+    );
+  });
+
+  it("409s a replay of the same key with a different line note", async () => {
+    const fingerprint = hashRequest({
+      lines: orderInput.lines,
+      discount: null,
+      cashReceived: 20,
+    });
+    const tx = txForCreate({
+      findByClientRequestId: vi.fn(async () => ({
+        id: testId(5),
+        cashierId: testId(7),
+        requestFingerprint: fingerprint,
+      })),
+    });
+
+    await expect(
+      new OrdersService(repoForCreate(tx)).create(
+        {
+          ...orderInput,
+          lines: orderInput.lines.map((entry) => ({ ...entry, note: "ساخن جدًا" })),
+        },
+        cashierActor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+});
+
 describe("OrdersService lookups", () => {
   it("404s a missing order and lists refund-free orders first", async () => {
     const repo = {

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Banknote,
   Clock3,
+  MessageSquareText,
   Printer,
   ReceiptText,
   RefreshCw,
@@ -50,9 +51,12 @@ import {
   isOwnOpenShift,
   canSell,
   orderPayload,
+  setCartLineNote,
   setCartLineQuantity,
   type PosCartLine,
 } from "@/models/pos-model";
+import { NotePresetsModal } from "@/components/pos/note-presets-modal";
+import { listNotePresets } from "@/services/note-presets-service";
 import { quickCashOptions } from "@/models/pos-quick-cash";
 import { CartRow } from "@/components/pos/cart-row";
 import { CategoryButton } from "@/components/pos/category-button";
@@ -90,7 +94,9 @@ export default function PosPage() {
   );
   const [discountValue, setDiscountValue] = useState(0);
   const [cashReceived, setCashReceived] = useState(0);
-  const [kitchenNote, setKitchenNote] = useState("");
+  // The branch's ready-made line notes; none is fine, the cashier types one.
+  const [notePresets, setNotePresets] = useState<string[]>([]);
+  const [managingNotes, setManagingNotes] = useState(false);
   // Tile prices depend on the active discount window, so keep a clock in state
   // (rendering must stay pure) and re-check it every minute.
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -179,6 +185,21 @@ export default function PosPage() {
       );
     }
   }
+
+  const loadNotePresets = useCallback(
+    () =>
+      listNotePresets()
+        .then((rows) =>
+          setNotePresets(
+            rows.filter((row) => row.isActive).map((row) => row.text),
+          ),
+        )
+        .catch(() => setNotePresets([])),
+    [],
+  );
+  useEffect(() => {
+    void loadNotePresets();
+  }, [loadNotePresets]);
 
   useEffect(() => {
     let cancelled = false;
@@ -294,7 +315,6 @@ export default function PosPage() {
         cart,
         { type: discountType, value: discountValue },
         cashReceived,
-        kitchenNote,
       );
       const fingerprint = JSON.stringify(payload);
       if (checkoutAttempt.current?.fingerprint !== fingerprint) {
@@ -312,7 +332,6 @@ export default function PosPage() {
       setDiscountType(null);
       setDiscountValue(0);
       setCashReceived(0);
-      setKitchenNote("");
       checkoutAttempt.current = null;
       void refreshOrders().catch(() => {
         setError("تم حفظ الطلب، لكن تعذر تحديث قائمة الطلبات");
@@ -388,6 +407,12 @@ export default function PosPage() {
                 className={`size-4 ${refreshingCatalog ? "animate-spin" : ""}`}
               />
               تحديث الكتالوج
+            </Button>
+          )}
+          {user?.role === "admin" && (
+            <Button variant="ghost" onClick={() => setManagingNotes(true)}>
+              <MessageSquareText className="size-4" />
+              الملاحظات الجاهزة
             </Button>
           )}
           <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm text-muted">
@@ -648,6 +673,12 @@ export default function PosPage() {
                   <CartRow
                     key={line.key}
                     line={line}
+                    presets={notePresets}
+                    onNote={(note) =>
+                      setCart((current) =>
+                        setCartLineNote(current, line.key, note),
+                      )
+                    }
                     onQuantity={(quantity) =>
                       setCart((current) =>
                         setCartLineQuantity(current, line.key, quantity),
@@ -665,21 +696,6 @@ export default function PosPage() {
           </div>
 
           <div className="space-y-3 border-t border-line p-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium">
-                ملاحظة للتجهيز
-                <span className="text-muted"> — تُطبع على تذكرة التجهيز فقط</span>
-              </span>
-              <textarea
-                aria-label="ملاحظة للتجهيز"
-                rows={2}
-                maxLength={200}
-                value={kitchenNote}
-                onChange={(event) => setKitchenNote(event.target.value)}
-                placeholder="مثال: بدون سكر"
-                className="input resize-none"
-              />
-            </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium">الخصم</span>
@@ -788,6 +804,12 @@ export default function PosPage() {
         </div>
       </section>
 
+      {managingNotes && (
+        <NotePresetsModal
+          onClose={() => setManagingNotes(false)}
+          onChanged={() => void loadNotePresets()}
+        />
+      )}
       {selecting && (
         <ProductSelectionModal
           product={selecting}

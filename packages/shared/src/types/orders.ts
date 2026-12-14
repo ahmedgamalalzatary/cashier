@@ -60,6 +60,8 @@ export type OrderLine = {
   /** Admin eyes only (§2): the response omits it for a cashier. */
   totalCost?: string;
   hasStockDeficit: boolean;
+  /** For whoever makes it; printed under the line on the kitchen ticket. */
+  note: string | null;
   /** Of this line's sold quantity, what refunds brought back. */
   refundedQuantity: string;
   modifiers: Array<{

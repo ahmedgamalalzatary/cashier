@@ -107,3 +107,38 @@ describe("order schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("order line notes", () => {
+  const base = {
+    clientRequestId: "8f345091-c497-4b8b-b4f3-a8ebdc47dd31",
+    cashReceived: 20,
+  };
+  const item = {
+    type: "item",
+    itemId: "019a1234-5678-7000-8000-000000000001",
+    quantity: 1,
+  };
+  const external = {
+    type: "external_product",
+    externalProductId: 1,
+    externalSizeId: null,
+    quantity: 1,
+    modifiers: [],
+  };
+
+  it("takes a note on both kinds of line", () => {
+    for (const entry of [item, external])
+      expect(
+        orderInput.safeParse({ ...base, lines: [{ ...entry, note: "بدون سكر" }] }).success,
+      ).toBe(true);
+  });
+
+  it("refuses a note over 200 characters", () => {
+    expect(
+      orderInput.safeParse({
+        ...base,
+        lines: [{ ...item, note: "ا".repeat(201) }],
+      }).success,
+    ).toBe(false);
+  });
+});

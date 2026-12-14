@@ -124,8 +124,9 @@ export function KitchenTicket({ order, printedAt }: ReceiptProps) {
         <TicketFact label="اسم الكاشير">{order.cashierName}</TicketFact>
       </div>
 
-      <ReceiptTable order={order} />
+      <ReceiptTable order={order} showNotes />
 
+      {/* orders from before per-line notes carried one note for the whole order */}
       {order.kitchenNote && (
         <p className="mt-2 border-2 border-black px-2 py-1 text-sm font-bold whitespace-pre-wrap break-words">
           ملاحظة: {order.kitchenNote}
@@ -187,7 +188,14 @@ function TicketFact({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-function ReceiptTable({ order }: { order: OrderDetail }) {
+/** `showNotes` is the kitchen ticket: each line's note under its name. */
+function ReceiptTable({
+  order,
+  showNotes = false,
+}: {
+  order: OrderDetail;
+  showNotes?: boolean;
+}) {
   return (
     <table className="w-full border-collapse border border-black text-[11px]">
       <thead>
@@ -208,6 +216,11 @@ function ReceiptTable({ order }: { order: OrderDetail }) {
                   {detail}
                 </span>
               ))}
+              {showNotes && line.note && (
+                <span className="mt-0.5 block whitespace-pre-wrap break-words border border-black px-1 text-[11px] font-bold">
+                  {line.note}
+                </span>
+              )}
             </td>
             <td className="border-x border-black px-1 py-1 text-center tnum" dir="ltr">
               {receiptQuantity(line.quantity)}

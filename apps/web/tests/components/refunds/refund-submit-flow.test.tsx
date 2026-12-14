@@ -99,6 +99,7 @@ const order: OrderDetail = {
       lineSubtotal: "35.00",
       totalCost: "20.00",
       hasStockDeficit: false,
+      note: null,
       refundedQuantity: "0.000",
       modifiers: [],
       allocations: [],

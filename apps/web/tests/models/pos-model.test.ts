@@ -4,6 +4,7 @@ import type { CurrentShift, ExternalProduct } from "@cashier/shared";
 import * as posModel from "../../src/models/pos-model";
 import {
   addCatalogSelection,
+  addLocalSelection,
   cartLineTotal,
   catalogSizePrice,
   catalogTilePrice,
@@ -13,6 +14,7 @@ import {
   isOwnOpenShift,
   canSell,
   orderPayload,
+  setCartLineNote,
   setCartLineQuantity,
 } from "../../src/models/pos-model";
 
@@ -181,7 +183,6 @@ describe("POS model", () => {
       lines: [{ type: "item", itemId: testId(9), quantity: 2 }],
       discount: null,
       cashReceived: 100,
-      kitchenNote: null,
     });
     expect(
       cartTotals(cart as never, { type: null, value: 0 }, 100),
@@ -258,19 +259,65 @@ describe("POS model", () => {
       ],
       discount: null,
       cashReceived: 200,
-      kitchenNote: null,
     });
   });
 
-  it("sends the kitchen note trimmed, and no note when it is blank", () => {
-    const cart = addCatalogSelection([], product, 91, [], nowMs);
+  it("sends each line's note, and none for a line without one", () => {
+    const plain = addCatalogSelection([], product, 91, [], nowMs);
+    const cart = setCartLineNote(
+      addCatalogSelection(plain, product, 91, [], nowMs),
+      plain[0]!.key,
+      "  بدون سكر  ",
+    );
     const none = { type: null, value: 0 };
 
-    expect(orderPayload(cart, none, 200, "  بدون سكر  ").kitchenNote).toBe(
-      "بدون سكر",
-    );
-    expect(orderPayload(cart, none, 200, "   ").kitchenNote).toBeNull();
-    expect(orderPayload(cart, none, 200).kitchenNote).toBeNull();
+    expect(orderPayload(cart, none, 200).lines).toEqual([
+      expect.objectContaining({ quantity: 2, note: "بدون سكر" }),
+    ]);
+    expect(orderPayload(plain, none, 200).lines[0]).not.toHaveProperty("note");
+  });
+
+  it("starts a plain line when a noted product is added again", () => {
+    const first = addCatalogSelection([], product, 91, [], nowMs);
+    const noted = setCartLineNote(first, first[0]!.key, "بدون سكر");
+    const again = addCatalogSelection(noted, product, 91, [], nowMs);
+
+    expect(again).toHaveLength(2);
+    expect(again.map((line) => [line.note ?? "", line.quantity])).toEqual([
+      ["بدون سكر", 1],
+      ["", 1],
+    ]);
+    expect(new Set(again.map((line) => line.key)).size).toBe(2);
+  });
+
+  it("merges two identical lines once they carry the same note, or none", () => {
+    const first = addCatalogSelection([], product, 91, [], nowMs);
+    const noted = setCartLineNote(first, first[0]!.key, "بدون سكر");
+    const both = addCatalogSelection(noted, product, 91, [], nowMs);
+    const plainKey = both[1]!.key;
+
+    const sameNote = setCartLineNote(both, plainKey, " بدون سكر ");
+    expect(sameNote).toEqual([
+      expect.objectContaining({ note: "بدون سكر", quantity: 2 }),
+    ]);
+
+    const cleared = setCartLineNote(both, both[0]!.key, "   ");
+    expect(cleared).toEqual([
+      expect.objectContaining({ key: plainKey, quantity: 2 }),
+    ]);
+    expect(cleared[0]!.note ?? "").toBe("");
+  });
+
+  it("notes a local item line the same way", () => {
+    const cart = addLocalSelection([], {
+      id: testId(9),
+      name: "تركي سنجل",
+      sellingPrice: "35.00",
+    } as never);
+    const noted = setCartLineNote(cart, cart[0]!.key, "سادة");
+    expect(orderPayload(noted, { type: null, value: 0 }, 100).lines).toEqual([
+      { type: "item", itemId: testId(9), quantity: 1, note: "سادة" },
+    ]);
   });
 
   it("does not guess when the external catalog marks multiple default sizes", () => {

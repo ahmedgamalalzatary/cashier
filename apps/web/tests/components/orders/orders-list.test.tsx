@@ -98,6 +98,7 @@ function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
         lineSubtotal: "10.00",
         totalCost: "6.00",
         hasStockDeficit: false,
+        note: null,
         refundedQuantity: "0.000",
         modifiers: [],
         allocations: [],

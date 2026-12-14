@@ -212,6 +212,33 @@ describe("external-product POS orders", () => {
     });
   });
 
+  it("keeps each line's note for the kitchen ticket and reprints", async () => {
+    await createExternalProductFixture();
+    const body = saleBody();
+
+    const sold = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send({
+        ...body,
+        lines: [{ ...body.lines[0], note: "  بدون سكر  " }],
+      });
+
+    expect(sold.status).toBe(201);
+    expect(sold.body.lines).toEqual([
+      expect.objectContaining({ productName: expect.any(String), note: "بدون سكر" }),
+    ]);
+    const detail = await request(app())
+      .get(`/api/orders/${sold.body.id}`)
+      .set(cashierAuthorization);
+    expect(detail.body.lines[0].note).toBe("بدون سكر");
+    const plain = await request(app())
+      .post("/api/orders")
+      .set(cashierAuthorization)
+      .send(saleBody());
+    expect(plain.body.lines[0].note).toBeNull();
+  });
+
   it("keeps the kitchen note with the order for reprints", async () => {
     await createExternalProductFixture();
 

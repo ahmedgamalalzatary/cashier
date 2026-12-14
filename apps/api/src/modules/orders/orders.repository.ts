@@ -410,6 +410,7 @@ export class OrdersRepository {
         lineSubtotal: orderLines.lineSubtotal,
         totalCost: orderLines.totalCost,
         hasStockDeficit: orderLines.hasStockDeficit,
+        note: orderLines.note,
       })
       .from(orderLines)
       .where(branchCondition(orderLines, eq(orderLines.orderId, orderId)))

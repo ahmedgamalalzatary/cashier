@@ -78,6 +78,7 @@ const savedOrder: OrderDetail = {
       lineSubtotal: "35.00",
       totalCost: "20.00",
       hasStockDeficit: false,
+      note: null,
       refundedQuantity: "0.000",
       modifiers: [],
       allocations: [],
@@ -116,15 +117,30 @@ vi.mock("@cashier/web-core/services/auth-service", () => ({
 vi.mock("@cashier/web-core/services/branches-service", () => ({
   listBranches: vi.fn(async () => []),
 }));
+vi.mock("@/services/note-presets-service", () => ({
+  listNotePresets: vi.fn(async () => [
+    { id: "n1", text: "بدون سكر", isActive: true, createdAt: "2026-12-14T10:00:00" },
+    { id: "n2", text: "قديمة", isActive: false, createdAt: "2026-12-14T10:00:00" },
+  ]),
+  createNotePreset: vi.fn(),
+  updateNotePreset: vi.fn(),
+}));
+
+/** Gives the cart's only line the ready-made "بدون سكر" note. */
+async function noteTheLine(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "ملاحظة تركي سنجل" }));
+  const presets = screen.getByRole("group", { name: "ملاحظات جاهزة" });
+  // only the active ready-made notes are offered
+  expect(within(presets).queryByRole("button", { name: "قديمة" })).not.toBeInTheDocument();
+  await user.click(within(presets).getByRole("button", { name: "بدون سكر" }));
+  await user.click(screen.getByRole("button", { name: "تم" }));
+}
 
 async function sellOne() {
   const userEventApi = userEvent.setup();
   await screen.findByText("تركي سنجل");
   await userEventApi.click(screen.getByText("تركي سنجل"));
-  await userEventApi.type(
-    screen.getByLabelText("ملاحظة للتجهيز"),
-    "بدون سكر",
-  );
+  await noteTheLine(userEventApi);
   await userEventApi.type(screen.getByLabelText("النقد المستلم"), "50");
   await userEventApi.click(
     screen.getByRole("button", { name: "إتمام البيع" }),
@@ -157,16 +173,15 @@ describe("POS checkout", () => {
 
     await waitFor(() => expect(api.createOrder).toHaveBeenCalledOnce());
     const payload = api.createOrder.mock.calls[0][0];
-    expect(payload).toMatchObject({
-      kitchenNote: "بدون سكر",
-      cashReceived: 50,
-    });
-    // one product, one unit, its own id, no phantom extras
+    expect(payload).toMatchObject({ cashReceived: 50 });
+    expect(payload).not.toHaveProperty("kitchenNote");
+    // one product, one unit, its own id and its own note, no phantom extras
     expect(payload.lines).toEqual([
       {
         type: "item",
         itemId: catalog.localProducts[0]!.id,
         quantity: 1,
+        note: "بدون سكر",
       },
     ]);
 
@@ -197,7 +212,7 @@ describe("POS checkout", () => {
 
     // the same cart, note and cash again: a new sale, not the old retry
     await user.click(screen.getByText("تركي سنجل"));
-    await user.type(screen.getByLabelText("ملاحظة للتجهيز"), "بدون سكر");
+    await noteTheLine(user);
     await user.type(screen.getByLabelText("النقد المستلم"), "50");
     await user.click(screen.getByRole("button", { name: "إتمام البيع" }));
     await waitFor(() => expect(api.createOrder).toHaveBeenCalledTimes(2));
@@ -224,7 +239,8 @@ describe("POS checkout", () => {
     finish(savedOrder);
     await waitFor(() => expect(api.printed).toHaveLength(2));
     expect(api.createOrder).toHaveBeenCalledOnce();
-    expect(screen.getByLabelText("ملاحظة للتجهيز")).toHaveValue("");
+    // the cart, notes included, is cleared for the next customer
+    expect(screen.getByText("الطلب فارغ")).toBeInTheDocument();
   });
 
   it("blocks checkout when the cashier's shift closed while the cart was open", async () => {
