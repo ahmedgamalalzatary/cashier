@@ -43,7 +43,13 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: err.message,...("code" in err && typeof err.code==="string"?{code:err.code}:{}) });
+    res.status(err.status).json({
+      error: err.message,
+      ...("code" in err && typeof err.code === "string" ? { code: err.code } : {}),
+      ...("data" in err && typeof err.data === "object" && err.data !== null
+        ? { data: err.data }
+        : {}),
+    });
     return;
   }
   console.error(err);

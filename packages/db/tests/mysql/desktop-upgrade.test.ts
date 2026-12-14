@@ -2,7 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  archiveAndClearDatabase,
   DesktopStartupError,
+  isCompleteDump,
   prepareDesktopDatabase,
   readUpgradeState,
   restoreDesktopBackup,
@@ -151,6 +153,41 @@ describe.skipIf(!hasDumpTool)(
       ).rejects.toThrow("disk space");
       expect(await tables(db)).not.toContain("upgrade_probe");
       expect(readUpgradeState(dataDir)).toBeNull();
+    });
+
+    it("archives a branch's data, then empties the database for a branch switch", async () => {
+      const { db, url, dataDir } = await olderDatabase();
+      const archive = await archiveAndClearDatabase({
+        db,
+        databaseUrl: url,
+        mysqlBin,
+        dataDir,
+        label: "فرع الاختبار",
+      });
+      expect(path.dirname(archive)).toBe(path.join(dataDir, "archive"));
+      // mysqldump cannot write to an Arabic path on Windows: the name stays
+      // ASCII and the branch's name sits in a note beside the dump
+      expect(path.basename(archive)).toMatch(/^branch-[\x21-\x7e]+\.sql$/);
+      expect(
+        fs.readFileSync(archive.replace(/\.sql$/, ".txt"), "utf8"),
+      ).toContain("فرع الاختبار");
+      expect(isCompleteDump(archive)).toBe(true);
+      expect(fs.readFileSync(archive, "utf8")).toContain("فرع الاختبار");
+      expect(await tables(db)).toEqual([]);
+    });
+
+    it("keeps every table when the archive cannot be written", async () => {
+      const { db, url, dataDir } = await olderDatabase();
+      await expect(
+        archiveAndClearDatabase({
+          db,
+          databaseUrl: url,
+          mysqlBin: path.join(dataDir, "no-tools-here"),
+          dataDir,
+          label: "فرع الاختبار",
+        }),
+      ).rejects.toThrow();
+      expect(await branchNames(db)).toEqual(["فرع الاختبار"]);
     });
   },
 );

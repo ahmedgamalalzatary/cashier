@@ -6,6 +6,10 @@ import {
   DEFAULT_ONLINE_API_URL,
   fileLink,
   forgetLink,
+  forgetBranch,
+  OtherBranchCodeError,
+  switchBranchPrompt,
+  linkOrSwitch,
   linkDesktop,
   onlineApiUrl,
   readSettings,
@@ -555,5 +559,128 @@ describe("a link that online accepted but this PC did not finish", () => {
         fetch: answer(400, { error: "كود الربط غير صحيح أو منتهي الصلاحية" }),
       }),
     ).rejects.toThrow("كود ربط جديد");
+  });
+});
+
+describe("moving this PC to the branch of a code", () => {
+  it("tells a good code for another branch apart from a wrong one", async () => {
+    const failure = await requestLink({
+      apiUrl: "https://cashier.example/api",
+      code: "ABCD2345",
+      appVersion: "0.3.0",
+      expectedBranchId: BRANCH.id,
+      fetch: answer(409, {
+        error: "كود الربط هذا لفرع «زعترى»",
+        code: "OTHER_BRANCH",
+        data: { branchName: "زعترى" },
+      }),
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(OtherBranchCodeError);
+    expect((failure as OtherBranchCodeError).branchName).toBe("زعترى");
+  });
+
+  it("asks the link window to confirm, naming both branches and the unsent changes", () => {
+    const message = switchBranchPrompt({
+      from: "تجربه",
+      to: "زعترى",
+      pendingChanges: 391,
+    });
+
+    expect(message.startsWith("switch-branch|")).toBe(true);
+    expect(JSON.parse(message.slice("switch-branch|".length))).toEqual({
+      from: "تجربه",
+      to: "زعترى",
+      pendingChanges: 391,
+    });
+  });
+
+  it("forgets the old branch and device but keeps every other setting", () => {
+    const file = settingsFile(
+      `MYSQL_PASSWORD="secret"\nBRANCH_ID="${BRANCH.id}"\nDEVICE_TOKEN="${TOKEN}"\nDESKTOP_SYNC_ENABLED="false"\n`,
+    );
+    fileLink(file).writePending({
+      branchId: BRANCH.id,
+      branchName: BRANCH.name,
+      deviceToken: TOKEN,
+    });
+
+    forgetBranch(file);
+
+    const settings = readSettings(file);
+    expect(settings.BRANCH_ID).toBeUndefined();
+    expect(settings.DEVICE_TOKEN).toBeUndefined();
+    expect(settings.MYSQL_PASSWORD).toBe("secret");
+    expect(settings.DESKTOP_SYNC_ENABLED).toBe("false");
+    expect(fileLink(file).readPending()).toBeNull();
+  });
+});
+
+describe("linking, or moving to the code's branch once confirmed", () => {
+  const steps = (overrides: Record<string, unknown> = {}) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      steps: {
+        link: vi.fn(async () => {
+          calls.push("link");
+          return BRANCH;
+        }),
+        localBranch: vi.fn(async () => ({ name: "تجربه", pendingChanges: 3 })),
+        archive: vi.fn(async () => {
+          calls.push("archive");
+        }),
+        forget: vi.fn(() => {
+          calls.push("forget");
+        }),
+        prepare: vi.fn(async () => {
+          calls.push("prepare");
+        }),
+        ...overrides,
+      },
+    };
+  };
+
+  it("turns a code for another branch into the confirmation prompt", async () => {
+    const { steps: s } = steps({
+      link: vi.fn(async () => {
+        throw new OtherBranchCodeError("زعترى");
+      }),
+    });
+
+    const failure = await linkOrSwitch(false, s).catch((error: Error) => error);
+
+    expect(failure.message).toBe(
+      switchBranchPrompt({ from: "تجربه", to: "زعترى", pendingChanges: 3 }),
+    );
+    expect(s.archive).not.toHaveBeenCalled();
+  });
+
+  it("passes any other failure through untouched", async () => {
+    const { steps: s } = steps({
+      link: vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    });
+
+    await expect(linkOrSwitch(false, s)).rejects.toThrow("offline");
+  });
+
+  it("archives, forgets the old branch and rebuilds before linking on a confirmed move", async () => {
+    const { steps: s, calls } = steps();
+
+    await expect(linkOrSwitch(true, s)).resolves.toEqual(BRANCH);
+    expect(calls).toEqual(["archive", "forget", "prepare", "link"]);
+  });
+
+  it("changes nothing when the archive fails", async () => {
+    const { steps: s, calls } = steps({
+      archive: vi.fn(async () => {
+        throw new Error("disk");
+      }),
+    });
+
+    await expect(linkOrSwitch(true, s)).rejects.toThrow("disk");
+    expect(calls).toEqual([]);
   });
 });

@@ -109,9 +109,12 @@ impl LinkState {
 }
 
 /// Called by link.html with the code the person typed. Returns the branch name.
+/// `move_branch` is set only after the person confirmed moving this PC to the
+/// code's branch (the window asks when the code belongs to another branch).
 #[tauri::command]
 pub async fn link_device(
     code: String,
+    move_branch: Option<bool>,
     state: tauri::State<'_, LinkState>,
 ) -> Result<String, String> {
     let job = state.begin()?;
@@ -122,6 +125,7 @@ pub async fn link_device(
             &job.data,
             &job.database_url,
             &code,
+            move_branch.unwrap_or(false),
         )
     })
     .await;
@@ -154,7 +158,7 @@ pub fn wait_for_link(
     let window =
         WebviewWindowBuilder::new(handle, LINK_WINDOW, WebviewUrl::App("link.html".into()))
             .title("Cashier")
-            .inner_size(480.0, 420.0)
+            .inner_size(480.0, 520.0)
             .resizable(false)
             .center()
             .build()?;

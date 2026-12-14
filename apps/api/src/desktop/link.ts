@@ -45,6 +45,30 @@ export function onlineApiUrl(source: Record<string, string | undefined>) {
   return configured.replace(/\/+$/, "");
 }
 
+/**
+ * Online's answer to a good code made for another branch than this PC holds.
+ * Nothing was spent; the link window offers to move the PC to that branch.
+ */
+export class OtherBranchCodeError extends Error {
+  constructor(readonly branchName: string) {
+    super(`كود الربط هذا لفرع «${branchName}»`);
+  }
+}
+
+const SWITCH_PREFIX = "switch-branch|";
+
+/**
+ * The failure message the link window reads as "confirm the move" rather than
+ * an error: both branch names and how many changes never reached online.
+ */
+export function switchBranchPrompt(prompt: {
+  from: string;
+  to: string;
+  pendingChanges: number;
+}) {
+  return SWITCH_PREFIX + JSON.stringify(prompt);
+}
+
 const linkAnswer = z.object({
   deviceToken: z.string().min(32),
   branch: z.object({ id: z.string().uuid(), name: z.string().min(1) }),
@@ -83,6 +107,15 @@ export async function requestLink({
     throw new Error(OFFLINE);
   }
   const body: unknown = await response.json().catch(() => undefined);
+  if (response.status === 409) {
+    const other = z
+      .object({
+        code: z.literal("OTHER_BRANCH"),
+        data: z.object({ branchName: z.string().min(1) }),
+      })
+      .safeParse(body);
+    if (other.success) throw new OtherBranchCodeError(other.data.data.branchName);
+  }
   if (!response.ok) {
     const reason = z.object({ error: z.string() }).safeParse(body);
     const reason_text = reason.success
@@ -160,6 +193,27 @@ export function forgetLink(settingsFile: string, revokedToken: string) {
   } finally {
     fs.rmSync(temporary, { force: true });
   }
+}
+
+/**
+ * Moving to another branch: this PC no longer belongs to its old branch, so
+ * its branch, its device credential and any half-finished link are dropped.
+ * Every other setting (database passwords, sync choice) stays.
+ */
+export function forgetBranch(settingsFile: string) {
+  const dropped = new Set(["BRANCH_ID", "DEVICE_TOKEN"]);
+  const kept = fs
+    .readFileSync(settingsFile, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => !dropped.has(line.split("=", 1)[0]?.trim() ?? ""));
+  const temporary = `${settingsFile}.tmp`;
+  try {
+    fs.writeFileSync(temporary, kept.join("\n"));
+    fs.renameSync(temporary, settingsFile);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  fileLink(settingsFile).clearPending();
 }
 
 /** The local branches table, as linking needs it. */
@@ -366,4 +420,41 @@ export function databaseBranches(db: Db): LocalBranches {
         .onDuplicateKeyUpdate({ set: { name: branch.name } });
     },
   };
+}
+
+/**
+ * One link run. Without `confirmedMove`, a good code for another branch comes
+ * back as the prompt the link window shows. With it, the old branch's data is
+ * archived and dropped first, so the PC starts over as the code's branch.
+ */
+export async function linkOrSwitch(
+  confirmedMove: boolean,
+  steps: {
+    link: () => Promise<{ id: string; name: string }>;
+    /** The branch this PC holds now and its changes that never reached online. */
+    localBranch: () => Promise<{ name: string; pendingChanges: number }>;
+    archive: () => Promise<unknown>;
+    forget: () => void;
+    prepare: () => Promise<unknown>;
+  },
+) {
+  if (confirmedMove) {
+    await steps.archive();
+    steps.forget();
+    await steps.prepare();
+    return steps.link();
+  }
+  try {
+    return await steps.link();
+  } catch (error) {
+    if (!(error instanceof OtherBranchCodeError)) throw error;
+    const local = await steps.localBranch();
+    throw new Error(
+      switchBranchPrompt({
+        from: local.name,
+        to: error.branchName,
+        pendingChanges: local.pendingChanges,
+      }),
+    );
+  }
 }

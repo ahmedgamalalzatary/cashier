@@ -181,7 +181,9 @@ fn api_command(
 }
 
 /// The one-off "link this PC" run: the code goes in the environment, which,
-/// unlike the command line, other Windows users cannot read.
+/// unlike the command line, other Windows users cannot read. `confirmed_move`
+/// is the person's yes to moving this PC to the code's branch, which archives
+/// and clears the old branch's data first.
 fn link_command(
     binary: &Path,
     runtime: &Path,
@@ -189,12 +191,16 @@ fn link_command(
     data: &Path,
     database_url: &str,
     code: &str,
+    confirmed_move: bool,
 ) -> Command {
     let mut command = api_command(binary, runtime, settings, data, database_url);
     command
         .arg("link-device")
         .env("CASHIER_LINK_CODE", code)
         .stdin(Stdio::null());
+    if confirmed_move {
+        command.env("CASHIER_LINK_SWITCH", "1");
+    }
     command
 }
 
@@ -357,12 +363,13 @@ pub fn link(
     data: &Path,
     database_url: &str,
     code: &str,
+    confirmed_move: bool,
 ) -> Result<String, StartupFailure> {
     let spawned = node_binary()
         .map_err(Box::<dyn std::error::Error>::from)
         .and_then(|binary| {
             spawn_owned(
-                link_command(&binary, runtime, settings, data, database_url, code),
+                link_command(&binary, runtime, settings, data, database_url, code, confirmed_move),
                 data,
             )
         });
@@ -682,6 +689,7 @@ mod tests {
             Path::new("data"),
             "mysql://local",
             "ABCD2345",
+            false,
         );
         let args: Vec<_> = command
             .get_args()
@@ -692,6 +700,26 @@ mod tests {
         assert!(command.get_envs().any(|(key, value)| {
             key == "CASHIER_LINK_CODE" && value.is_some_and(|value| value == "ABCD2345")
         }));
+    }
+
+    #[test]
+    fn only_a_confirmed_move_asks_to_clear_the_old_branch() {
+        let switch = |confirmed| {
+            link_command(
+                Path::new("node"),
+                Path::new("runtime"),
+                Path::new("settings.env"),
+                Path::new("data"),
+                "mysql://local",
+                "ABCD2345",
+                confirmed,
+            )
+            .get_envs()
+            .find(|(key, _)| *key == "CASHIER_LINK_SWITCH")
+            .and_then(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
+        };
+        assert_eq!(switch(true).as_deref(), Some("1"));
+        assert_eq!(switch(false), None);
     }
 
     #[test]

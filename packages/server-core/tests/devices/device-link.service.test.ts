@@ -147,13 +147,26 @@ describe("DeviceLinkService.link", () => {
       (error: unknown) => error,
     );
 
-    // the same message as any other refusal: the PC learns nothing from the code
+    // a real code told apart from a wrong one, so the PC can offer to move
+    // to the code's branch; whoever typed it already holds the code
     expect(failure).toMatchObject({
-      status: 400,
-      message: "كود الربط غير صحيح أو منتهي الصلاحية",
+      status: 409,
+      code: "OTHER_BRANCH",
+      data: { branchName: "فرع الشمال" },
     });
     expect(repo.tx.markCodeUsed).not.toHaveBeenCalled();
     expect(repo.tx.replaceDevice).not.toHaveBeenCalled();
+  });
+
+  it("still refuses a spent or expired code for another branch with the generic answer", async () => {
+    const repo = repoWith({ ...validCode, usedAt: NOW });
+
+    await expect(
+      link(repo, CODE, undefined, testId(21)),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: "كود الربط غير صحيح أو منتهي الصلاحية",
+    });
   });
 
   it("links when the PC already holds exactly the code's branch", async () => {

@@ -404,7 +404,19 @@ async function backUp(
     directory,
     `pre-${from}-to-${options.expected}-${stamp}.sql`,
   );
-  const partial = `${backup}.partial`;
+  if (!(await dumpDatabase(options, backup)))
+    throw new DesktopStartupError(
+      "Cashier could not back up the database before updating it, so it did not update anything. Details are in backend.log.",
+    );
+  return backup;
+}
+
+/** Dumps the whole database into `target`; false (and no file) when it fails. */
+async function dumpDatabase(
+  options: { databaseUrl: string; mysqlBin: string },
+  target: string,
+) {
+  const partial = `${target}.partial`;
   const dumped = await withClientOptions(
     options.databaseUrl,
     (file, database) =>
@@ -424,12 +436,45 @@ async function backUp(
   if (dumped.code !== 0 || !isCompleteDump(partial)) {
     fs.rmSync(partial, { force: true });
     console.warn(`Database backup failed: ${dumped.stderr.trim()}`);
-    throw new DesktopStartupError(
-      "Cashier could not back up the database before updating it, so it did not update anything. Details are in backend.log.",
-    );
+    return false;
   }
-  fs.renameSync(partial, backup);
-  return backup;
+  fs.renameSync(partial, target);
+  return true;
+}
+
+/**
+ * Moving this PC to another branch (a link code for that branch): the old
+ * branch's data is dumped to `archive/` first and kept there for good, then
+ * every table is dropped so the next start builds a new, empty database.
+ * Nothing is dropped unless the dump finished.
+ */
+export async function archiveAndClearDatabase(options: {
+  db: Db;
+  databaseUrl: string;
+  mysqlBin: string;
+  dataDir: string;
+  /** The old branch's name, for whoever finds the file later. */
+  label: string;
+}) {
+  const directory = path.join(options.dataDir, "archive");
+  fs.mkdirSync(directory, { recursive: true });
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+  // mysqldump cannot write to a non-ASCII path on Windows, so the branch's
+  // name goes into a note beside the dump instead of the file name
+  const archive = path.join(directory, `branch-${stamp}.sql`);
+  if (!(await dumpDatabase(options, archive)))
+    throw new Error(
+      "تعذر حفظ نسخة من بيانات الفرع القديم، لذلك لم يُنقل الجهاز. التفاصيل في backend.log.",
+    );
+  fs.writeFileSync(
+    archive.replace(/\.sql$/, ".txt"),
+    `بيانات فرع «${options.label}» قبل نقل الجهاز إلى فرع آخر.\n`,
+  );
+  await dropAllTables(options.db);
+  return archive;
 }
 
 function pruneBackups(directory: string, keep: string) {

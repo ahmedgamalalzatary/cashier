@@ -1,11 +1,22 @@
-import { closeDb, createDb } from "@cashier/db";
-import { databaseBranches, linkDesktop, resumePendingLink } from "./link.js";
+import type { RowDataPacket } from "mysql2/promise";
+import { closeDb, createDb, type Db } from "@cashier/db";
+import {
+  databaseBranches,
+  forgetBranch,
+  linkDesktop,
+  linkOrSwitch,
+  resumePendingLink,
+} from "./link.js";
 import {
   prepareForApp,
   readDesktopManifest,
   startDesktopApi,
 } from "./runtime.js";
-import { DesktopStartupError, restoreDesktopBackup } from "./upgrade.js";
+import {
+  archiveAndClearDatabase,
+  DesktopStartupError,
+  restoreDesktopBackup,
+} from "./upgrade.js";
 
 // One JSON line per event; the desktop shell reads them from stdout.
 const emit = (event: Record<string, unknown>, done?: () => void) =>
@@ -33,28 +44,63 @@ async function restore() {
   emit({ event: "restored" });
 }
 
+/** The branch this PC holds now and its changes that never reached online. */
+async function localBranch(db: Db) {
+  const [rows] = await db.$client.query<RowDataPacket[]>(
+    `SELECT
+      (SELECT name FROM branches LIMIT 1) AS name,
+      (SELECT COUNT(*) FROM sync_outbox
+        WHERE seq > COALESCE((SELECT last_uploaded_seq FROM sync_state LIMIT 1), 0)
+      ) AS pending`,
+  );
+  return {
+    name: rows[0]?.name ?? "غير معروف",
+    pendingChanges: Number(rows[0]?.pending ?? 0),
+  };
+}
+
 /**
  * Links this PC with the one-time code the shell passes in CASHIER_LINK_CODE
  * (plan Phase 9): the database is prepared first so the branch row can be
- * stored, then the settings file is completed.
+ * stored, then the settings file is completed. CASHIER_LINK_SWITCH=1 is the
+ * person's confirmed move to the code's branch: the old data is archived and
+ * dropped first.
  */
 async function link(settingsFile: string, manifestFile: string) {
   const { databaseUrl, mysqlBin, dataDir } = fromShell();
   const code = process.env.CASHIER_LINK_CODE ?? "";
   delete process.env.CASHIER_LINK_CODE;
+  const confirmedMove = process.env.CASHIER_LINK_SWITCH === "1";
+  delete process.env.CASHIER_LINK_SWITCH;
   const manifest = readDesktopManifest(manifestFile);
   const db = createDb(databaseUrl);
-  try {
-    await prepareForApp(db, databaseUrl, manifestFile, manifest, {
+  const prepare = () =>
+    prepareForApp(db, databaseUrl, manifestFile, manifest, {
       mysqlBin,
       dataDir,
       onBusy: () => emit({ event: "busy" }),
     });
-    const branch = await linkDesktop({
-      settingsFile,
-      code,
-      appVersion: manifest.version,
-      branches: databaseBranches(db),
+  try {
+    await prepare();
+    const branch = await linkOrSwitch(confirmedMove, {
+      link: () =>
+        linkDesktop({
+          settingsFile,
+          code,
+          appVersion: manifest.version,
+          branches: databaseBranches(db),
+        }),
+      localBranch: () => localBranch(db),
+      archive: async () =>
+        archiveAndClearDatabase({
+          db,
+          databaseUrl,
+          mysqlBin,
+          dataDir,
+          label: (await localBranch(db)).name,
+        }),
+      forget: () => forgetBranch(settingsFile),
+      prepare,
     });
     emit({ event: "linked", branch });
   } finally {

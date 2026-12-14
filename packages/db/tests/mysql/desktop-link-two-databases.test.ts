@@ -160,7 +160,7 @@ describe("a PC holding one branch tries another branch's code", () => {
           appVersion: "0.3.0",
           branches: databaseBranches(local),
         }),
-      ).rejects.toThrow("كود الربط غير صحيح");
+      ).rejects.toMatchObject({ branchName: "فرع غير هذا الجهاز" });
 
       // the code was never spent, and the other PC still works
       expect(await usedAtOf(spare)).toBeNull();

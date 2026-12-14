@@ -89,6 +89,36 @@
       #status.done {
         color: var(--success);
       }
+      #move {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--paper);
+      }
+      #move p {
+        margin: 0 0 8px;
+        color: var(--ink);
+      }
+      #move .warning {
+        color: var(--danger);
+      }
+      #move .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      #move .actions {
+        display: flex;
+        gap: 8px;
+      }
+      #move .actions button {
+        margin-top: 8px;
+      }
+      #move .secondary {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--border);
+      }
     </style>
   </head>
   <body>
@@ -113,33 +143,92 @@
         <button id="submit" type="submit">ربط الجهاز</button>
       </form>
       <p id="status" role="status" aria-live="polite"></p>
+      <section id="move" hidden aria-labelledby="move-title">
+        <p id="move-title"></p>
+        <p id="move-pending" class="warning" hidden></p>
+        <p class="muted">
+          تُحفظ بيانات الفرع القديم في ملف داخل مجلد بيانات كاشير ثم يبدأ الجهاز
+          فارغًا على الفرع الجديد.
+        </p>
+        <div class="actions">
+          <button id="move-confirm" type="button"></button>
+          <button id="move-cancel" type="button" class="secondary">إلغاء</button>
+        </div>
+      </section>
     </main>
     <script>
       const form = document.getElementById("form");
       const input = document.getElementById("code");
       const button = document.getElementById("submit");
       const status = document.getElementById("status");
+      const move = document.getElementById("move");
+      const moveTitle = document.getElementById("move-title");
+      const movePending = document.getElementById("move-pending");
+      const moveConfirm = document.getElementById("move-confirm");
+      const moveCancel = document.getElementById("move-cancel");
+      // The link step answers "this code is for another branch" with this
+      // prefix and the details, rather than as an error.
+      const SWITCH_PREFIX = "switch-branch|";
       const show = (text, kind) => {
         status.textContent = text;
         status.className = kind;
       };
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
+      const setBusy = (busy) => {
+        button.disabled = busy;
+        input.disabled = busy;
+        moveConfirm.disabled = busy;
+        moveCancel.disabled = busy;
+      };
+      const askToMove = (prompt) => {
+        moveTitle.textContent = `هذا الجهاز يحمل بيانات فرع «${prompt.from}»، والكود لفرع «${prompt.to}». هل تنقل الجهاز إلى فرع «${prompt.to}»؟`;
+        movePending.hidden = !(prompt.pendingChanges > 0);
+        movePending.textContent = `تنبيه: ${prompt.pendingChanges} تغيير من فرع «${prompt.from}» لم يُرفع إلى موقع كاشير، ولن يبقى إلا في ملف النسخة المحفوظة.`;
+        moveConfirm.textContent = `نقل الجهاز إلى «${prompt.to}»`;
+        move.hidden = false;
+        form.hidden = true;
+        show("", "");
+        moveConfirm.focus();
+      };
+      const link = async (moveBranch) => {
         const code = input.value.trim();
         if (!code) return;
-        button.disabled = true;
-        input.disabled = true;
-        show("جارٍ الربط…", "");
+        setBusy(true);
+        show(moveBranch ? "جارٍ حفظ بيانات الفرع القديم ونقل الجهاز…" : "جارٍ الربط…", "");
         try {
-          const branch = await window.__TAURI__.core.invoke("link_device", { code });
+          const branch = await window.__TAURI__.core.invoke("link_device", {
+            code,
+            moveBranch,
+          });
+          move.hidden = true;
           show(`تم ربط الجهاز بفرع «${branch}». جارٍ فتح كاشير…`, "done");
         } catch (error) {
-          show(String(error), "error");
-          button.disabled = false;
-          input.disabled = false;
+          setBusy(false);
+          const message = String(error);
+          if (!moveBranch && message.startsWith(SWITCH_PREFIX)) {
+            try {
+              askToMove(JSON.parse(message.slice(SWITCH_PREFIX.length)));
+              return;
+            } catch {
+              // an unreadable prompt falls through to a plain error
+            }
+          }
+          move.hidden = true;
+          form.hidden = false;
+          show(message, "error");
           input.focus();
           input.select();
         }
+      };
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        void link(false);
+      });
+      moveConfirm.addEventListener("click", () => void link(true));
+      moveCancel.addEventListener("click", () => {
+        move.hidden = true;
+        form.hidden = false;
+        show("", "");
+        input.focus();
       });
     </script>
   </body>
