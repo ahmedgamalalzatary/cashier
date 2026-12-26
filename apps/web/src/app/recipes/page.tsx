@@ -76,6 +76,7 @@ export default function RecipesPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [productsError, setProductsError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -84,20 +85,31 @@ export default function RecipesPage() {
       setLoading(true);
       try {
         const [
-          productRows,
+          productResult,
           recipeRows,
           preparationRows,
           categoryRows,
           itemRows,
         ] = await Promise.all([
-          listProducts(),
+          // A PC without external products still has its own recipes.
+          listProducts().then(
+            (value) => ({ value, error: "" }),
+            (caught: unknown) => ({
+              value: null,
+              error:
+                caught instanceof Error
+                  ? caught.message
+                  : "تعذر تحميل المنتجات الخارجية",
+            }),
+          ),
           listRecipes(),
           listPreparations(),
           listCategories(),
           listItems(),
         ]);
         if (cancelled) return;
-        setCatalog(productRows);
+        setCatalog(productResult.value);
+        setProductsError(productResult.error);
         setRecipes(recipeRows);
         setPreparations(preparationRows);
         setCategories(categoryRows);
@@ -108,7 +120,7 @@ export default function RecipesPage() {
           setError(
             caught instanceof Error
               ? caught.message
-              : "تعذر تحميل المنتجات والوصفات",
+              : "تعذر تحميل الوصفات",
           );
         }
       } finally {
@@ -287,6 +299,9 @@ export default function RecipesPage() {
       </StatStrip>
 
       {error && <ErrorBanner className="mb-4">{error}</ErrorBanner>}
+      {productsError && tab === "products" && (
+        <ErrorBanner className="mb-4">{productsError}</ErrorBanner>
+      )}
       {catalog && (
         <div className="mb-4">
           <CatalogSyncStatus catalog={catalog} />
