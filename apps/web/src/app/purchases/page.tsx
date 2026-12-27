@@ -206,6 +206,12 @@ export default function PurchasesPage() {
           items={stock}
           mainStock={mainStock}
           initialInvoiceId={transferringId}
+          canCreate
+          onStockChanged={(cafe, main) => {
+            setStock(cafe);
+            setMainStock(main);
+            void load();
+          }}
           onClose={() => setTransferringId(null)}
           onSaved={() => {
             setTransferringId(null);

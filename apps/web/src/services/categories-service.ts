@@ -26,6 +26,18 @@ export function createCategory(body: CategoryCreateBody) {
   });
 }
 
+/** Creates a main category and returns it whole, ready to list and select. */
+export async function createMainCategory(name: string): Promise<Category> {
+  const { id } = await createCategory({ name, parentId: null });
+  return {
+    id,
+    name,
+    parentId: null,
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export function updateCategory(id: string, body: CategoryUpdateBody) {
   return api<OkResponse>(`/api/categories/${id}`, {
     method: "PUT",

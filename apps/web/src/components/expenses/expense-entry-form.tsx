@@ -5,11 +5,13 @@ import { Receipt } from "lucide-react";
 import type { ExpenseCategory } from "@cashier/shared";
 import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
 import { Button } from "@cashier/web-core/components/ui/button";
+import { InlineNameCreate } from "@cashier/web-core/components/ui/inline-name-create";
 import { SelectField } from "@cashier/web-core/components/ui/select-field";
 import { ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
 import { cairoCalendarDate } from "@cashier/web-core/lib/cairo-date";
 import {
   createExpense,
+  createExpenseCategory,
   listExpenseCategories,
 } from "@/services/expenses-service";
 
@@ -20,9 +22,12 @@ import {
  */
 export function ExpenseEntryForm({
   categories,
+  onCategoryCreated,
   onSaved,
 }: {
   categories?: ExpenseCategory[];
+  /** Lets a page that passes its categories add the one made here. */
+  onCategoryCreated?: (category: ExpenseCategory) => void;
   onSaved: () => void;
 }) {
   const { user } = useAuth();
@@ -60,6 +65,14 @@ export function ExpenseEntryForm({
     (category) => category.isActive,
   );
 
+  async function addCategory(name: string) {
+    const created = await createExpenseCategory(name);
+    setOwnCategories((current) => [...current, created]);
+    onCategoryCreated?.(created);
+    setCategoryId(created.id);
+    setRequestId(crypto.randomUUID());
+  }
+
   async function submit() {
     setSaving(true);
     setError("");
@@ -92,21 +105,31 @@ export function ExpenseEntryForm({
   return (
     <div>
       <div className="grid gap-4 md:grid-cols-2">
-        <SelectField
-          label="تصنيف المصروف"
-          value={categoryId}
-          onChange={(event) => {
-            setCategoryId(event.target.value);
-            setRequestId(crypto.randomUUID());
-          }}
-        >
-          <option value="">اختر التصنيف</option>
-          {activeCategories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </SelectField>
+        <div>
+          <SelectField
+            label="تصنيف المصروف"
+            value={categoryId}
+            onChange={(event) => {
+              setCategoryId(event.target.value);
+              setRequestId(crypto.randomUUID());
+            }}
+          >
+            <option value="">اختر التصنيف</option>
+            {activeCategories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </SelectField>
+          {isAdmin && (
+            <InlineNameCreate
+              createLabel="تصنيف جديد"
+              inputLabel="اسم تصنيف المصروف الجديد"
+              placeholder="مثال: صيانة"
+              onCreate={addCategory}
+            />
+          )}
+        </div>
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">المبلغ</span>
           <input

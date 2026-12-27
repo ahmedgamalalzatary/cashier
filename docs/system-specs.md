@@ -46,6 +46,7 @@ A cloud-hosted web application combining a cafe POS (cashier) with warehouse/inv
 ### UI conventions (owner decision 2026-10-15)
 
 - **Entry forms open in a modal** from a button in the page header, and the list stays visible behind it. This applies to waste, expenses, stocktakes (**جرد جديد** and **تسوية صنف**), salary advances/adjustments, transfers, suppliers and employees. Exceptions: a new purchase invoice has its own page (`/purchases/new`); the online link-codes page keeps its inline form because creating a code is its only purpose; expense categories stay an inline admin list.
+- **Create what is missing in place.** A field in an entry form that picks a record offers an admin a link under it to create one; the new record is selected and nothing typed is lost. This covers items, item and expense categories, suppliers, employees, purchase invoices (from a direct transfer) and branches (online link codes). Cashiers do not see links to records only an admin may create. Filters, the stocktake scope and pickers limited to one order do not offer it.
 - The mobile menu button sits on the side the drawer opens from (the right, in RTL).
 - Employees and salaries are **one page** (**الموظفين**, tabs **الموظفين | المرتبات**). There is no separate salaries page or sidebar entry.
 - **Backup bar** (admin, desktop): shows the last successful upload _and_ the last automatic check (`lastAttemptAt`), so it visibly moves every 15 minutes even when nothing new was sent.

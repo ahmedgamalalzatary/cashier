@@ -1,4 +1,4 @@
-import type { ItemType } from "./inventory.js";
+import type { ItemType } from "#types/inventory";
 
 export type RecipeType = "product" | "prepared";
 

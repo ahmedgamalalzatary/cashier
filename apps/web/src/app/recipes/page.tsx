@@ -410,6 +410,9 @@ export default function RecipesPage() {
           editing={form}
           categories={categories}
           items={items}
+          onCategoryCreated={(created) =>
+            setCategories((current) => [...current, created])
+          }
           onItemsChanged={async () => {
             const rows = await listItems();
             setItems(rows);

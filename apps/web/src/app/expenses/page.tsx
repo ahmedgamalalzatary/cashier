@@ -116,6 +116,9 @@ export default function ExpensesPage() {
         >
           <ExpenseEntryForm
             categories={categories}
+            onCategoryCreated={(created) =>
+              setCategories((current) => [...current, created])
+            }
             onSaved={() => {
               setLogging(false);
               setError("");

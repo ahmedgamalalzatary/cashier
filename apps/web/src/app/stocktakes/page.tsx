@@ -16,11 +16,12 @@ import { PageHeader } from "@cashier/web-core/components/ui/page-header";
 import { Section } from "@cashier/web-core/components/ui/section";
 import { Badge } from "@cashier/web-core/components/ui/badge";
 import { SelectField } from "@cashier/web-core/components/ui/select-field";
-import { SearchSelect } from "@cashier/web-core/components/ui/search-select";
+import { EntityPicker } from "@cashier/web-core/components/ui/entity-picker";
 import { EmptyState, ErrorBanner } from "@cashier/web-core/components/ui/states";
 import { Table } from "@cashier/web-core/components/ui/table";
 import { PrintSlip } from "@/components/print/print-slip";
 import { usePrintAction } from "@/components/print/use-print-action";
+import { ItemFormModal } from "@/components/warehouse/item-form-modal";
 import { StocktakeCountSlip } from "@/components/stocktakes/stocktake-count-slip";
 import {
   confirmReasonFor,
@@ -56,7 +57,8 @@ export default function StocktakesPage() {
     [busy, setBusy] = useState(false);
   const { print, printError } = usePrintAction();
   const [showStart, setShowStart] = useState(false),
-    [showAdjust, setShowAdjust] = useState(false);
+    [showAdjust, setShowAdjust] = useState(false),
+    [creatingItem, setCreatingItem] = useState(false);
   const [startFormError, setStartFormError] = useState(""),
     [adjustFormError, setAdjustFormError] = useState("");
   const load = async (selected: Warehouse = warehouse) => {
@@ -143,6 +145,15 @@ export default function StocktakesPage() {
       setActive(confirmed);
       setConfirmReason("");
       await load();
+    });
+  const selectCreatedItem = (savedId: string) =>
+    withFormError(setAdjustFormError, async () => {
+      setStock(
+        await (warehouse === "main"
+          ? getMainWarehouseStock()
+          : getCafeWarehouseStock()),
+      );
+      setManualItem(savedId);
     });
   const manual = () =>
     withFormError(setAdjustFormError, async () => {
@@ -301,7 +312,7 @@ export default function StocktakesPage() {
               <option value="main">المخزن الرئيسي</option>
               <option value="cafe">مخزن الكافيه</option>
             </SelectField>
-            <SearchSelect
+            <EntityPicker
               label="الصنف"
               value={manualItem}
               onChange={setManualItem}
@@ -311,6 +322,8 @@ export default function StocktakesPage() {
                 hint: `${row.quantity} ${row.stockUnit}`,
               }))}
               placeholder="اختر الصنف"
+              createLabel="إضافة صنف جديد"
+              onCreate={() => setCreatingItem(true)}
             />
             <Field
               label="الكمية الفعلية"
@@ -333,6 +346,16 @@ export default function StocktakesPage() {
               حفظ التسوية
             </Button>
           </div>
+          {creatingItem && (
+            <ItemFormModal
+              item={null}
+              onClose={() => setCreatingItem(false)}
+              onSaved={(savedId) => {
+                setCreatingItem(false);
+                void selectCreatedItem(savedId);
+              }}
+            />
+          )}
         </Modal>
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}

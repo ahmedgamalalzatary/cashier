@@ -5,10 +5,12 @@ import { KeyRound } from "lucide-react";
 import { useAuth } from "../components/auth/auth-provider";
 import { useBranch } from "../components/branches/branch-provider";
 import { Button } from "../components/ui/button";
+import { InlineNameCreate } from "../components/ui/inline-name-create";
 import { PageHeader } from "../components/ui/page-header";
 import { Section } from "../components/ui/section";
 import { SelectField } from "../components/ui/select-field";
 import { ErrorBanner } from "../components/ui/states";
+import { createBranch } from "../services/branches-service";
 import { generateLinkCode } from "../services/link-codes-service";
 
 /**
@@ -18,7 +20,7 @@ import { generateLinkCode } from "../services/link-codes-service";
  */
 export function OnlineLinkCodesPage() {
   const { user } = useAuth();
-  const { branches } = useBranch();
+  const { branches, refresh } = useBranch();
   const [branchId, setBranchId] = useState("");
   const [issued, setIssued] = useState<{
     code: string;
@@ -33,6 +35,12 @@ export function OnlineLinkCodesPage() {
   const openBranches = branches.filter((branch) => branch.isActive);
   const branchName = (id: string) =>
     openBranches.find((branch) => branch.id === id)?.name ?? "";
+
+  async function addBranch(name: string) {
+    const created = await createBranch(name);
+    await refresh();
+    setBranchId(created.id);
+  }
 
   async function generate() {
     setBusy(true);
@@ -68,6 +76,12 @@ export function OnlineLinkCodesPage() {
             </option>
           ))}
         </SelectField>
+        <InlineNameCreate
+          createLabel="فرع جديد"
+          inputLabel="اسم الفرع الجديد"
+          onCreate={addBranch}
+          disabled={busy}
+        />
         <Button
           onClick={() => {
             void generate();

@@ -33,7 +33,16 @@ function localToday() {
   return now.toISOString().slice(0, 10);
 }
 
-export function PurchaseInvoiceForm() {
+/**
+ * The purchase entry form: a page of its own, or inside another form's modal
+ * when `onSaved` is given. Then it hands the invoice back instead of opening
+ * it, and stacks its summary under the lines to fit the narrower space.
+ */
+export function PurchaseInvoiceForm({
+  onSaved,
+}: {
+  onSaved?: (savedId: string) => void;
+} = {}) {
   const router = useRouter();
   const requestedSupplierId = useSearchParams().get("supplier");
   const nextKey = useRef(2);
@@ -173,7 +182,8 @@ export function PurchaseInvoiceForm() {
         }),
       );
       setClientRequestId(crypto.randomUUID());
-      router.push(`/purchases/detail?id=${created.id}`);
+      if (onSaved) onSaved(created.id);
+      else router.push(`/purchases/detail?id=${created.id}`);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "تعذر حفظ فاتورة الشراء",
@@ -189,7 +199,7 @@ export function PurchaseInvoiceForm() {
     <>
       <form
         onSubmit={submit}
-        className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]"
+        className={`grid items-start gap-5 ${onSaved ? "" : "xl:grid-cols-[minmax(0,1fr)_19rem]"}`}
       >
         <div className="space-y-5">
           <Section
@@ -421,7 +431,9 @@ export function PurchaseInvoiceForm() {
           </Section>
         </div>
 
-        <aside className="receipt-card sticky top-5 overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_50px_rgb(43_33_24/0.10)]">
+        <aside
+          className={`receipt-card overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_50px_rgb(43_33_24/0.10)] ${onSaved ? "" : "sticky top-5"}`}
+        >
           <div className="bg-sidebar px-5 py-4 text-white">
             <p className="text-xs text-sidebar-ink">تسوية الفاتورة</p>
             <p className="tnum mt-1 text-3xl font-bold text-accent">

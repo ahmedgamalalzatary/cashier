@@ -1,4 +1,4 @@
-import type { Category } from "./suppliers.js";
+import type { Category } from "#types/suppliers";
 
 export type ExternalIngredientMapping = {
   itemId: string;

@@ -9,9 +9,11 @@ import type {
 } from "@cashier/shared";
 import { useAuth } from "@cashier/web-core/components/auth/auth-provider";
 import { Button } from "@cashier/web-core/components/ui/button";
+import { EntityPicker } from "@cashier/web-core/components/ui/entity-picker";
 import { SearchSelect } from "@cashier/web-core/components/ui/search-select";
 import { SelectField } from "@cashier/web-core/components/ui/select-field";
 import { ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
+import { ItemFormModal } from "@/components/warehouse/item-form-modal";
 import { warehouseForWasteTarget } from "@/lib/waste-target";
 import {
   createWaste,
@@ -58,6 +60,8 @@ export function WasteEntryForm({
   const [error, setError] = useState("");
   const [cafeForcedNotice, setCafeForcedNotice] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [creatingItem, setCreatingItem] = useState(false);
+  const canCreateItem = isAdmin && !allowedTargetKeys;
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +100,24 @@ export function WasteEntryForm({
         : [],
     [catalog, allowedTargetKeys],
   );
+
+  function selectTarget(next: string) {
+    setTargetKey(next);
+    setClientRequestId(crypto.randomUUID());
+    const nextWarehouse = warehouseForWasteTarget(next, warehouse);
+    setWarehouse(nextWarehouse.warehouse);
+    setCafeForcedNotice(nextWarehouse.cafeForced);
+  }
+
+  async function selectCreatedItem(savedId: string) {
+    setError("");
+    try {
+      setCatalog(await getWasteCatalog());
+      selectTarget(`item:${savedId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تحميل الأصناف");
+    }
+  }
 
   async function submit() {
     const [type, idText, sizeText] = targetKey.split(":");
@@ -155,6 +177,16 @@ export function WasteEntryForm({
     );
   }
 
+  const targetField = {
+    label: "الصنف أو المنتج",
+    disabled: saving,
+    value: targetKey,
+    onChange: selectTarget,
+    options: targets,
+    placeholder: "اختر الصنف أو منتج الوصفة",
+    required: true,
+  };
+
   return (
     <div>
       <div className="grid gap-4 md:grid-cols-2">
@@ -177,21 +209,15 @@ export function WasteEntryForm({
             <option value="main">المخزن الرئيسي</option>
           </SelectField>
         )}
-        <SearchSelect
-          label="الصنف أو المنتج"
-          disabled={saving}
-          value={targetKey}
-          onChange={(next) => {
-            setTargetKey(next);
-            setClientRequestId(crypto.randomUUID());
-            const nextWarehouse = warehouseForWasteTarget(next, warehouse);
-            setWarehouse(nextWarehouse.warehouse);
-            setCafeForcedNotice(nextWarehouse.cafeForced);
-          }}
-          options={targets}
-          placeholder="اختر الصنف أو منتج الوصفة"
-          required
-        />
+        {canCreateItem ? (
+          <EntityPicker
+            {...targetField}
+            createLabel="إضافة صنف جديد"
+            onCreate={() => setCreatingItem(true)}
+          />
+        ) : (
+          <SearchSelect {...targetField} />
+        )}
         {(selectedProduct || selectedRecipe) && (
           <p
             className="text-xs text-muted md:col-span-2"
@@ -257,6 +283,16 @@ export function WasteEntryForm({
         <Trash2 className="size-4" />
         {saving ? "جارِ التسجيل…" : "تسجيل الهالك"}
       </Button>
+      {creatingItem && (
+        <ItemFormModal
+          item={null}
+          onClose={() => setCreatingItem(false)}
+          onSaved={(savedId) => {
+            setCreatingItem(false);
+            void selectCreatedItem(savedId);
+          }}
+        />
+      )}
     </div>
   );
 }

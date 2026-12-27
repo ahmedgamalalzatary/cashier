@@ -20,13 +20,14 @@ import {
   type RecipeIngredientForm,
 } from "@/models/recipe-model";
 import { createRecipe, updateRecipe } from "@/services/recipes-service";
+import { createMainCategory } from "@/services/categories-service";
 import { listItems } from "@/services/items-service";
 import { itemLabel } from "@cashier/web-core/lib/format";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { EntityPicker } from "@cashier/web-core/components/ui/entity-picker";
 import { Field } from "@cashier/web-core/components/ui/field";
+import { InlineNameCreate } from "@cashier/web-core/components/ui/inline-name-create";
 import { Modal } from "@cashier/web-core/components/ui/modal";
-import { SearchSelect } from "@cashier/web-core/components/ui/search-select";
 import { ItemFormModal } from "../warehouse/item-form-modal";
 
 async function defaultItemsChanged() {
@@ -38,6 +39,7 @@ export function RecipeFormModal({
   categories,
   items,
   onItemsChanged = defaultItemsChanged,
+  onCategoryCreated,
   onClose,
   onSaved,
 }: {
@@ -45,6 +47,8 @@ export function RecipeFormModal({
   categories: Category[];
   items: Item[];
   onItemsChanged?: () => Promise<Item[]>;
+  /** A category was made from this form; the form stays open. */
+  onCategoryCreated?: (category: Category) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -52,7 +56,11 @@ export function RecipeFormModal({
     editing ? recipeFormFromRecipe(editing) : emptyPreparedRecipeForm(),
   );
   const [itemList, setItemList] = useState<Item[]>(items);
-  const [ingredientModalKey, setIngredientModalKey] = useState<number | null>(null);
+  const [categoryList, setCategoryList] = useState<Category[]>(categories);
+  // the field a new item is being made for: the result, or one ingredient line
+  const [itemModalFor, setItemModalFor] = useState<"output" | number | null>(
+    null,
+  );
   const [lineNotice, setLineNotice] = useState<{
     key: number;
     text: string;
@@ -62,13 +70,13 @@ export function RecipeFormModal({
   const [error, setError] = useState("");
 
   const leafCategories = useMemo(() => {
-    const parents = new Set(categories.map((category) => category.parentId));
-    return categories.filter(
+    const parents = new Set(categoryList.map((category) => category.parentId));
+    return categoryList.filter(
       (category) =>
         !parents.has(category.id) &&
         (category.isActive || category.id === editing?.categoryId),
     );
-  }, [categories, editing?.categoryId]);
+  }, [categoryList, editing?.categoryId]);
   const ingredientItems = itemList.filter(
     (item) => item.isActive || recipeUsesItem(editing, item.id),
   );
@@ -76,7 +84,17 @@ export function RecipeFormModal({
     (item) => item.type === "prepared",
   );
 
-  async function selectCreatedItem(lineKey: number, savedId: string) {
+  async function addCategory(name: string) {
+    const created = await createMainCategory(name);
+    setCategoryList((current) => [...current, created]);
+    setForm((current) => ({ ...current, categoryId: created.id }));
+    onCategoryCreated?.(created);
+  }
+
+  async function selectCreatedItem(
+    target: "output" | number,
+    savedId: string,
+  ) {
     let rows: Item[];
     try {
       rows = await onItemsChanged();
@@ -87,13 +105,17 @@ export function RecipeFormModal({
       return;
     }
     setItemList(rows);
+    if (target === "output") {
+      setForm((current) => selectRecipeOutputItem(current, savedId));
+      return;
+    }
     const allowed = rows.filter(
       (item) => item.isActive || recipeUsesItem(editing, item.id),
     );
     const created = allowed.find((item) => item.id === savedId);
     if (!created) {
       setLineNotice({
-        key: lineKey,
+        key: target,
         text: "تم إنشاء الصنف لكنه غير مناسب لهذا الحقل.",
       });
       return;
@@ -101,7 +123,7 @@ export function RecipeFormModal({
     setForm((current) => ({
       ...current,
       ingredients: current.ingredients.map((row) =>
-        row.key === lineKey ? { ...row, itemId: String(savedId) } : row,
+        row.key === target ? { ...row, itemId: String(savedId) } : row,
       ),
     }));
     setLineNotice(null);
@@ -142,25 +164,33 @@ export function RecipeFormModal({
             required
             autoFocus
           />
-          <SelectField
-            label="التصنيف"
-            value={form.categoryId}
-            onChange={(categoryId) =>
-              setForm((current) => ({ ...current, categoryId }))
-            }
-            required
-          >
-            <option value="">اختر التصنيف</option>
-            {leafCategories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </SelectField>
+          <div>
+            <SelectField
+              label="التصنيف"
+              value={form.categoryId}
+              onChange={(categoryId) =>
+                setForm((current) => ({ ...current, categoryId }))
+              }
+              required
+            >
+              <option value="">اختر التصنيف</option>
+              {leafCategories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </SelectField>
+            <InlineNameCreate
+              createLabel="تصنيف جديد"
+              inputLabel="اسم التصنيف الجديد"
+              placeholder="مثال: حلويات"
+              onCreate={addCategory}
+            />
+          </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
-          <SearchSelect
+          <EntityPicker
             label="الصنف المُحضّر الناتج"
             value={form.outputItemId}
             onChange={(outputItemId) =>
@@ -174,6 +204,8 @@ export function RecipeFormModal({
               hint: item.stockUnit,
             }))}
             placeholder="اختر الصنف الناتج"
+            createLabel="إضافة صنف مُحضّر جديد"
+            onCreate={() => setItemModalFor("output")}
             required
           />
           <Field
@@ -227,7 +259,7 @@ export function RecipeFormModal({
           }
           onCreate={(lineKey) => {
             setLineNotice(null);
-            setIngredientModalKey(lineKey);
+            setItemModalFor(lineKey);
           }}
         />
 
@@ -250,14 +282,15 @@ export function RecipeFormModal({
         </div>
       </form>
       {/* outside the recipe <form>: a nested form's submit would bubble into it */}
-      {ingredientModalKey !== null && (
+      {itemModalFor !== null && (
         <ItemFormModal
           item={null}
-          onClose={() => setIngredientModalKey(null)}
+          types={itemModalFor === "output" ? ["prepared"] : undefined}
+          onClose={() => setItemModalFor(null)}
           onSaved={(savedId) => {
-            const lineKey = ingredientModalKey;
-            setIngredientModalKey(null);
-            void selectCreatedItem(lineKey, savedId);
+            const target = itemModalFor;
+            setItemModalFor(null);
+            void selectCreatedItem(target, savedId);
           }}
         />
       )}

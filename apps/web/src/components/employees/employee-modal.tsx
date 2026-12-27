@@ -19,7 +19,7 @@ export function EmployeeModal({
 }: {
   employee: Employee | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (savedId: string) => void;
 }) {
   const [name, setName] = useState(employee?.name ?? "");
   const [phone, setPhone] = useState(employee?.phone ?? "");
@@ -43,9 +43,13 @@ export function EmployeeModal({
       notes: notes.trim() || null,
     };
     try {
-      if (employee) await updateEmployee(employee.id, body);
-      else await createEmployee(body);
-      onSaved();
+      if (employee) {
+        await updateEmployee(employee.id, body);
+        onSaved(employee.id);
+      } else {
+        const created = await createEmployee(body);
+        onSaved(created.id);
+      }
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "تعذر حفظ بيانات الموظف",

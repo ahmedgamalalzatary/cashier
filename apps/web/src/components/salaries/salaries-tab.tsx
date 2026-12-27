@@ -16,6 +16,7 @@ import { cairoCalendarDate } from "@cashier/web-core/lib/cairo-date";
 import { formatMoney } from "@cashier/web-core/lib/format";
 import { PrintSlip } from "@/components/print/print-slip";
 import { usePrintSlip } from "@/components/print/use-print-slip";
+import { EmployeeModal } from "@/components/employees/employee-modal";
 import { SalaryPayslip } from "@/components/salaries/salary-payslip";
 import {
   payConfirmationText,
@@ -57,6 +58,7 @@ export default function SalariesTab({
     printError,
   } = usePrintSlip<SalaryPayment>();
   const [logging, setLogging] = useState(false);
+  const [creatingEmployee, setCreatingEmployee] = useState(false);
   const [formError, setFormError] = useState("");
   const clearForm = () => {
     setLogging(false);
@@ -88,6 +90,15 @@ export default function SalariesTab({
     window.addEventListener(DATA_CHANGED_EVENT, onChange);
     return () => window.removeEventListener(DATA_CHANGED_EVENT, onChange);
   }, [load]);
+  async function selectCreatedEmployee(savedId: string) {
+    setFormError("");
+    try {
+      setData(await getSalaryMonth(month));
+      setEmployeeId(savedId);
+    } catch (cause) {
+      setFormError((cause as Error).message);
+    }
+  }
   async function addEntry() {
     setSaving(true);
     setFormError("");
@@ -264,18 +275,28 @@ export default function SalariesTab({
           onClose={() => clearForm()}
         >
           <div className="grid gap-4 md:grid-cols-2">
-          <SelectField
-            label="الموظف"
-            value={employeeId}
-            onChange={(e) => setEmployeeId(e.target.value)}
-          >
-            <option value="">اختر الموظف</option>
-            {data?.employees.map((e) => (
-              <option key={e.employeeId} value={e.employeeId}>
-                {e.employeeName}
-              </option>
-            ))}
-          </SelectField>
+          <div>
+            <SelectField
+              label="الموظف"
+              value={employeeId}
+              onChange={(e) => setEmployeeId(e.target.value)}
+            >
+              <option value="">اختر الموظف</option>
+              {data?.employees.map((e) => (
+                <option key={e.employeeId} value={e.employeeId}>
+                  {e.employeeName}
+                </option>
+              ))}
+            </SelectField>
+            <button
+              type="button"
+              onClick={() => setCreatingEmployee(true)}
+              className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              <Plus className="size-3.5" />
+              إضافة موظف جديد
+            </button>
+          </div>
           <SelectField
             label="النوع"
             value={kind}
@@ -329,6 +350,16 @@ export default function SalariesTab({
           <Plus className="size-4" />
           تسجيل
         </Button>
+        {creatingEmployee && (
+          <EmployeeModal
+            employee={null}
+            onClose={() => setCreatingEmployee(false)}
+            onSaved={(savedId) => {
+              setCreatingEmployee(false);
+              void selectCreatedEmployee(savedId);
+            }}
+          />
+        )}
         </Modal>
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}

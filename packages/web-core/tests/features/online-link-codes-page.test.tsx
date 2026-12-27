@@ -4,7 +4,7 @@ import type { AuthUser } from "@cashier/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const scope = vi.hoisted(() => ({ user: null as AuthUser | null }));
-const calls = vi.hoisted(() => ({ generateLinkCode: vi.fn() }));
+const calls = vi.hoisted(() => ({ generateLinkCode: vi.fn(), createBranch: vi.fn() }));
 const branches = [
   {
     id: "019a1234-5678-7000-8000-000000000001",
@@ -23,6 +23,9 @@ vi.mock("../../src/components/auth/auth-provider", () => ({
 }));
 vi.mock("../../src/components/branches/branch-provider", () => ({
   useBranch: () => ({ branches, refresh: vi.fn() }),
+}));
+vi.mock("../../src/services/branches-service", () => ({
+  createBranch: calls.createBranch,
 }));
 vi.mock("../../src/services/link-codes-service", () => ({
   generateLinkCode: calls.generateLinkCode,
@@ -130,5 +133,18 @@ describe("online link code screen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "أحد الفروع غير موجود",
     );
+  });
+
+  it("creates a missing branch and points the code at it", async () => {
+    const user = userEvent.setup();
+    calls.createBranch.mockResolvedValue({ id: branches[1].id });
+    render(<OnlineLinkCodesPage />);
+
+    await user.click(screen.getByRole("button", { name: "فرع جديد" }));
+    await user.type(screen.getByLabelText("اسم الفرع الجديد"), "فرع الجنوب");
+    await user.click(screen.getByRole("button", { name: "إضافة" }));
+
+    expect(calls.createBranch).toHaveBeenCalledWith("فرع الجنوب");
+    expect(screen.getByLabelText("الفرع")).toHaveValue(branches[1].id);
   });
 });

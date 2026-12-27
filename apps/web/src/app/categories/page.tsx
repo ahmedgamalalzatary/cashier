@@ -223,6 +223,7 @@ export default function CategoriesPage() {
           editing={modal.editing}
           parent={modal.parent}
           categories={categories}
+          onCategoryCreated={reload}
           onClose={() => setModal(null)}
           onSaved={() => {
             setModal(null);

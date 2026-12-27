@@ -9,6 +9,7 @@ import type {
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Field, TextAreaField } from "@cashier/web-core/components/ui/field";
 import { Modal } from "@cashier/web-core/components/ui/modal";
+import { EntityPicker } from "@cashier/web-core/components/ui/entity-picker";
 import { SearchSelect } from "@cashier/web-core/components/ui/search-select";
 import { itemLabel } from "@cashier/web-core/lib/format";
 import {
@@ -21,6 +22,12 @@ import {
   type InvoiceTransferRow,
   type TransferLineForm,
 } from "@/models/transfer-model";
+import { PurchaseInvoiceForm } from "@/components/purchases/purchase-invoice-form";
+import { ItemFormModal } from "@/components/warehouse/item-form-modal";
+import {
+  getCafeWarehouseStock,
+  getMainWarehouseStock,
+} from "@/services/inventory-service";
 import { getPurchase, listPurchases } from "@/services/purchases-service";
 import {
   createDirectTransfer,
@@ -34,9 +41,11 @@ const quantity = (value: string | number | undefined) =>
 
 export function TransferFormModal({
   mode,
-  items,
-  mainStock,
+  items: initialItems,
+  mainStock: initialMainStock,
   initialInvoiceId,
+  canCreate = false,
+  onStockChanged,
   onClose,
   onSaved,
 }: {
@@ -44,10 +53,21 @@ export function TransferFormModal({
   items: InventoryStockRow[];
   mainStock: InventoryStockRow[];
   initialInvoiceId?: string;
+  /** Admins may add a missing item or purchase invoice without leaving. */
+  canCreate?: boolean;
+  /** Fresh stock after something was created here; the form stays open. */
+  onStockChanged?: (
+    cafe: InventoryStockRow[],
+    main: InventoryStockRow[],
+  ) => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const nextKey = useRef(2);
+  const [items, setItems] = useState(initialItems);
+  const [mainStock, setMainStock] = useState(initialMainStock);
+  const [itemModalLineKey, setItemModalLineKey] = useState<number | null>(null);
+  const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<TransferLineForm[]>([newTransferLine(1)]);
   const [saving, setSaving] = useState(false);
@@ -100,7 +120,7 @@ export function TransferFormModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialInvoiceId, invoiceSourceAllowed]);
 
-  async function loadInvoice(id: string) {
+  async function loadInvoice(id: string, stock = mainStock) {
     setInvoiceId(id);
     setInvoiceRows([]);
     setInvoiceError("");
@@ -108,13 +128,49 @@ export function TransferFormModal({
     setInvoiceLoading(true);
     try {
       const invoice = await getPurchase(id);
-      setInvoiceRows(invoiceTransferRows(invoice.lines, mainStock));
+      setInvoiceRows(invoiceTransferRows(invoice.lines, stock));
     } catch (caught) {
       setInvoiceError(
         caught instanceof Error ? caught.message : "تعذر تحميل بنود الفاتورة",
       );
     } finally {
       setInvoiceLoading(false);
+    }
+  }
+
+  async function reloadStock() {
+    const [cafe, main] = await Promise.all([
+      getCafeWarehouseStock(),
+      getMainWarehouseStock(),
+    ]);
+    setItems(cafe);
+    setMainStock(main);
+    onStockChanged?.(cafe, main);
+    return main;
+  }
+
+  async function selectCreatedItem(lineKey: number, savedId: string) {
+    setError("");
+    try {
+      await reloadStock();
+      updateLine(lineKey, { itemId: savedId });
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "تعذر تحميل الأصناف",
+      );
+    }
+  }
+
+  async function selectCreatedInvoice(savedId: string) {
+    setInvoiceError("");
+    try {
+      const [rows, main] = await Promise.all([listPurchases(), reloadStock()]);
+      setInvoices(rows);
+      await loadInvoice(savedId, main);
+    } catch (caught) {
+      setInvoiceError(
+        caught instanceof Error ? caught.message : "تعذر تحميل الفواتير",
+      );
     }
   }
 
@@ -268,6 +324,16 @@ export function TransferFormModal({
                 ))}
               </select>
             </label>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => setInvoiceModalOpen(true)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                <Plus className="size-3.5" />
+                فاتورة شراء جديدة
+              </button>
+            )}
 
             {invoiceError && (
               <p className="text-sm text-danger">{invoiceError}</p>
@@ -410,6 +476,23 @@ className={`rounded-xl border border-line p-3 ${
                     .filter((candidate) => candidate.key !== line.key)
                     .map((candidate) => candidate.itemId),
                 );
+                const itemField = {
+                  label: "الصنف",
+                  value: line.itemId,
+                  onChange: (itemId: string) =>
+                    updateLine(line.key, { itemId }),
+                  options: activeItems.map((candidate) => ({
+                    value: candidate.itemId,
+                    label: itemLabel(candidate.code, candidate.name),
+                    hint:
+                      mode === "direct"
+                        ? `في الكافيه: ${quantity(candidate.quantity)} · في الرئيسي: ${quantity(stockByItem.get(candidate.itemId)?.quantity)} ${candidate.stockUnit}`
+                        : `في الكافيه: ${quantity(candidate.quantity)} ${candidate.stockUnit}`,
+                    disabled: usedItemIds.has(candidate.itemId),
+                  })),
+                  placeholder: "اختر الصنف",
+                  required: true,
+                };
                 return (
                   <div
                     key={line.key}
@@ -431,24 +514,15 @@ className={`rounded-xl border border-line p-3 ${
                       </button>
                     </div>
                     <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
-                      <SearchSelect
-                        label="الصنف"
-                        value={line.itemId}
-                        onChange={(itemId) =>
-                          updateLine(line.key, { itemId })
-                        }
-                        options={activeItems.map((candidate) => ({
-                          value: candidate.itemId,
-                          label: itemLabel(candidate.code, candidate.name),
-                          hint:
-                            mode === "direct"
-                              ? `في الكافيه: ${quantity(candidate.quantity)} · في الرئيسي: ${quantity(stockByItem.get(candidate.itemId)?.quantity)} ${candidate.stockUnit}`
-                              : `في الكافيه: ${quantity(candidate.quantity)} ${candidate.stockUnit}`,
-                          disabled: usedItemIds.has(candidate.itemId),
-                        }))}
-                        placeholder="اختر الصنف"
-                        required
-                      />
+                      {canCreate ? (
+                        <EntityPicker
+                          {...itemField}
+                          createLabel="إضافة صنف جديد"
+                          onCreate={() => setItemModalLineKey(line.key)}
+                        />
+                      ) : (
+                        <SearchSelect {...itemField} />
+                      )}
                       <Field
                         label={`الكمية${item ? ` (${item.stockUnit})` : ""}`}
                         type="number"
@@ -534,6 +608,33 @@ className={`rounded-xl border border-line p-3 ${
         </div>
         {error && <p className="text-sm text-danger">{error}</p>}
       </form>
+      {/* outside the transfer <form>: a nested form's submit would bubble into it */}
+      {itemModalLineKey !== null && (
+        <ItemFormModal
+          item={null}
+          onClose={() => setItemModalLineKey(null)}
+          onSaved={(savedId) => {
+            const lineKey = itemModalLineKey;
+            setItemModalLineKey(null);
+            void selectCreatedItem(lineKey, savedId);
+          }}
+        />
+      )}
+      {invoiceModalOpen && (
+        <Modal
+          open
+          size="xl"
+          title="فاتورة شراء جديدة"
+          onClose={() => setInvoiceModalOpen(false)}
+        >
+          <PurchaseInvoiceForm
+            onSaved={(savedId) => {
+              setInvoiceModalOpen(false);
+              void selectCreatedInvoice(savedId);
+            }}
+          />
+        </Modal>
+      )}
     </Modal>
   );
 }

@@ -347,6 +347,13 @@ function TransfersView() {
           initialInvoiceId={
             formMode === "direct" ? (directInvoiceId ?? undefined) : undefined
           }
+          canCreate={isAdmin}
+          onStockChanged={(cafe, main) => {
+            setStock(cafe);
+            setMainStock(main);
+            // an invoice made there may have sent stock to the cafe already
+            void listTransfers().then(setTransfers).catch(() => undefined);
+          }}
           onClose={() => setFormMode(null)}
           onSaved={saved}
         />

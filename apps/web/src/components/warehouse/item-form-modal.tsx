@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
 import type { Category, Item, ItemType } from "@cashier/shared";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Field } from "@cashier/web-core/components/ui/field";
+import { InlineNameCreate } from "@cashier/web-core/components/ui/inline-name-create";
 import { Modal } from "@cashier/web-core/components/ui/modal";
 import { SelectField } from "@cashier/web-core/components/ui/select-field";
 import { ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
 import { formatItemCode } from "@cashier/web-core/lib/format";
 import { createItem, updateItem } from "@/services/items-service";
-import { createCategory, listCategories } from "@/services/categories-service";
+import { createMainCategory, listCategories } from "@/services/categories-service";
 import {
   eligibleItemCategories,
   stockMeaningFieldsLocked,
@@ -37,11 +37,14 @@ const emptyForm = {
 export function ItemFormModal({
   item,
   categories,
+  types,
   onClose,
   onSaved,
 }: {
   item: Item | null;
   categories?: Category[];
+  /** The only types a new item may have, when the field it is for needs one. */
+  types?: ItemType[];
   onClose: () => void;
   onSaved: (savedId: string) => void;
 }) {
@@ -58,16 +61,13 @@ export function ItemFormModal({
           mainMinimumLevel: item.mainMinimumLevel,
           cafeMinimumLevel: item.cafeMinimumLevel,
         }
-      : emptyForm,
+      : { ...emptyForm, type: types?.[0] ?? emptyForm.type },
   );
   const [categoryList, setCategoryList] = useState<Category[]>(categories ?? []);
   const [categoriesLoading, setCategoriesLoading] = useState(
     categories === undefined,
   );
   const [categoriesError, setCategoriesError] = useState("");
-  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [savingCategory, setSavingCategory] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const stockMeaningLocked = item ? stockMeaningFieldsLocked(item) : false;
@@ -112,24 +112,10 @@ export function ItemFormModal({
     (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       setForm((current) => ({ ...current, [key]: event.target.value }));
 
-  async function addCategory() {
-    const name = newCategoryName.trim();
-    if (!name) return;
-    setSavingCategory(true);
-    setError("");
-    try {
-      const created = await createCategory({ name, parentId: null });
-      setCategoryList(await listCategories());
-      setForm((current) => ({ ...current, categoryId: String(created.id) }));
-      setNewCategoryName("");
-      setNewCategoryOpen(false);
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : "تعذر إنشاء التصنيف",
-      );
-    } finally {
-      setSavingCategory(false);
-    }
+  async function addCategory(name: string) {
+    const created = await createMainCategory(name);
+    setCategoryList((current) => [...current, created]);
+    setForm((current) => ({ ...current, categoryId: created.id }));
   }
 
   async function save(event: FormEvent) {
@@ -211,45 +197,22 @@ export function ItemFormModal({
               ))}
             </SelectField>
           )}
-          <button
-            type="button"
-            onClick={() => setNewCategoryOpen((open) => !open)}
-            className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-          >
-            <Plus className="size-3.5" />
-            تصنيف جديد
-          </button>
+          <InlineNameCreate
+            createLabel="تصنيف جديد"
+            inputLabel="اسم التصنيف الجديد"
+            placeholder="مثال: مشروبات ساخنة"
+            onCreate={addCategory}
+          />
         </div>
-        {newCategoryOpen && (
-          <div className="flex gap-2 rounded-xl border border-line bg-paper/55 p-3">
-            <input
-              aria-label="اسم التصنيف الجديد"
-              value={newCategoryName}
-              onChange={(event) => setNewCategoryName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                event.preventDefault();
-                void addCategory();
-              }}
-              placeholder="مثال: مشروبات ساخنة"
-              className="input min-w-0 flex-1"
-            />
-            <Button
-              size="sm"
-              onClick={() => void addCategory()}
-              disabled={savingCategory || !newCategoryName.trim()}
-            >
-              {savingCategory ? "جارٍ الإضافة…" : "إضافة"}
-            </Button>
-          </div>
-        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField
             label="نوع الصنف"
             value={form.type}
             onChange={set("type")}
           >
-            {typeOptions.map((option) => (
+            {typeOptions
+              .filter((option) => !types || types.includes(option.value))
+              .map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
