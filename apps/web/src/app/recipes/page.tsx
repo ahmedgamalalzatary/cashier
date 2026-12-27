@@ -40,7 +40,8 @@ import { PageHeader } from "@cashier/web-core/components/ui/page-header";
 import { Stat, StatStrip } from "@cashier/web-core/components/ui/stat";
 import { TabPanel, Tabs } from "@cashier/web-core/components/ui/tabs";
 import { EmptyState, ErrorBanner, LoadingState } from "@cashier/web-core/components/ui/states";
-import { formatMoney, itemLabel } from "@cashier/web-core/lib/format";
+import { formatMoney, formatOptionalMoney, itemLabel } from "@cashier/web-core/lib/format";
+import { recipeUnitProfit } from "@/models/recipe-model";
 import {
   catalogRefreshOutcome,
   requestCatalogRefresh,
@@ -461,6 +462,7 @@ function PreparedCard({
   onPrepare: () => void;
   onCostCard: () => void;
 }) {
+  const profit = recipeUnitProfit(recipe);
   return (
     <article
       className={`sheet overflow-hidden ${recipe.isActive ? "" : "opacity-60"}`}
@@ -520,21 +522,41 @@ function PreparedCard({
           }
           available={recipe.hasSufficientStock}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted">
-          <span>
-            {recipe.ingredients
-              .map((ingredient) =>
-                itemLabel(ingredient.itemCode, ingredient.itemName),
-              )
-              .join("، ")}
-          </span>
-          <span className="tnum">
-            تكلفة الوحدة:{" "}
-            {recipe.estimatedUnitCost === null
-              ? "—"
-              : formatMoney(recipe.estimatedUnitCost)}
-          </span>
-        </div>
+        <p className="text-xs text-muted">
+          {recipe.ingredients
+            .map((ingredient) =>
+              itemLabel(ingredient.itemCode, ingredient.itemName),
+            )
+            .join("، ")}
+        </p>
+        <dl className="grid grid-cols-3 gap-2 rounded-xl bg-paper p-3 text-center">
+          <div>
+            <dt className="text-xs text-muted">تكلفة الوحدة</dt>
+            <dd className="tnum font-bold">
+              {formatOptionalMoney(recipe.estimatedUnitCost)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">سعر البيع</dt>
+            <dd className="tnum font-bold text-primary">
+              {recipe.sellingPrice === null
+                ? "لا يُباع"
+                : formatMoney(recipe.sellingPrice)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">الربح</dt>
+            <dd
+              className={`tnum font-bold ${
+                profit !== null && Number(profit) < 0
+                  ? "text-danger"
+                  : "text-success"
+              }`}
+            >
+              {formatOptionalMoney(profit)}
+            </dd>
+          </div>
+        </dl>
         <div className="grid gap-2 sm:grid-cols-2">
           <Button
             variant="secondary"

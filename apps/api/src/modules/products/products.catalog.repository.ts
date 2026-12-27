@@ -1,5 +1,5 @@
 import { branchCondition } from "@cashier/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@cashier/db";
 import {
   categories,
@@ -13,10 +13,12 @@ import {
   externalProductSizes,
   externalSizeIngredients,
   items,
+  recipes,
+  recipeSizes,
 } from "@cashier/db";
 
 export async function getLocalCatalog(db: Db) {
-  const [categoryRows, products] = await Promise.all([
+  const [categoryRows, products, recipeProducts] = await Promise.all([
     db
       .select({
         id: categories.id,
@@ -46,8 +48,42 @@ export async function getLocalCatalog(db: Db) {
         ),
       )
       .orderBy(asc(items.id)),
+    // A priced recipe is sold as the item it makes, under the recipe's name.
+    db
+      .select({
+        id: items.id,
+        name: recipes.name,
+        categoryId: recipes.categoryId,
+        sellingPrice: recipeSizes.sellingPrice,
+        stockUnit: items.stockUnit,
+      })
+      .from(recipes)
+      .innerJoin(
+        recipeSizes,
+        branchCondition(recipeSizes, eq(recipeSizes.recipeId, recipes.id)),
+      )
+      .innerJoin(items, branchCondition(items, eq(items.id, recipes.outputItemId)))
+      .where(
+        branchCondition(
+          recipes,
+          and(
+            eq(recipes.type, "prepared"),
+            eq(recipes.isActive, true),
+            eq(items.isActive, true),
+            eq(items.type, "prepared"),
+            isNotNull(recipeSizes.sellingPrice),
+          ),
+        ),
+      )
+      .orderBy(asc(recipes.id)),
   ]);
-  return { categories: categoryRows, products };
+  return {
+    categories: categoryRows,
+    products: [
+      ...products,
+      ...recipeProducts.map((product) => ({ ...product, fromRecipe: true })),
+    ],
+  };
 }
 
 export async function getCatalog(db: Db) {

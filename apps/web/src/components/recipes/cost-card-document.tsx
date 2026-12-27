@@ -1,5 +1,5 @@
 import type { PreparedRecipe } from "@cashier/shared";
-import { costSourceLabel } from "@/models/recipe-model";
+import { costSourceLabel, recipeUnitProfit } from "@/models/recipe-model";
 import { A4Document } from "@/components/print/a4-document";
 import { formatOptionalMoney, itemLabel } from "@cashier/web-core/lib/format";
 
@@ -32,6 +32,16 @@ export function CostCardDocument({ recipe }: { recipe: PreparedRecipe }) {
         [
           `تكلفة الوحدة (${recipe.outputStockUnit})`,
           formatOptionalMoney(recipe.estimatedUnitCost),
+          true,
+        ],
+        recipe.sellingPrice !== null && [
+          `سعر بيع الوحدة (${recipe.outputStockUnit})`,
+          formatOptionalMoney(recipe.sellingPrice),
+          true,
+        ],
+        recipe.sellingPrice !== null && [
+          "ربح الوحدة",
+          formatOptionalMoney(recipeUnitProfit(recipe)),
           true,
         ],
       ]}

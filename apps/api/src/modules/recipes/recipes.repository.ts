@@ -4,7 +4,7 @@ import {
   branchTable,
   branchTransaction,
 } from "@cashier/db";
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 import type { Db } from "@cashier/db";
 import {
@@ -106,6 +106,88 @@ export class RecipesRepository {
       .where(branchCondition(recipes, eq(recipes.id, id)))
       .for("update");
     return row;
+  }
+
+  /**
+   * The recipes sold as these prepared items, with what one batch takes.
+   * Locks the recipes before the caller locks the items, the same order as
+   * editing and preparing a recipe.
+   */
+  async lockSellableRecipes(outputItemIds: string[]) {
+    if (outputItemIds.length === 0) return [];
+    const rows = await this.db
+      .select({
+        id: recipes.id,
+        name: recipes.name,
+        outputItemId: recipes.outputItemId,
+      })
+      .from(recipes)
+      .where(
+        branchCondition(
+          recipes,
+          and(
+            eq(recipes.type, "prepared"),
+            eq(recipes.isActive, true),
+            inArray(
+              recipes.outputItemId,
+              [...new Set(outputItemIds)].sort((a, b) => a.localeCompare(b)),
+            ),
+          ),
+        ),
+      )
+      .orderBy(asc(recipes.id))
+      .for("update");
+    if (rows.length === 0) return [];
+    const recipeIds = rows.map((row) => row.id);
+    // Locking reads: a plain one could still see the recipe as it was before
+    // an edit this sale waited for.
+    const sizes = await this.db
+      .select({
+        id: recipeSizes.id,
+        recipeId: recipeSizes.recipeId,
+        sellingPrice: recipeSizes.sellingPrice,
+        baseYield: recipeSizes.outputQuantity,
+      })
+      .from(recipeSizes)
+      .where(branchCondition(recipeSizes, inArray(recipeSizes.recipeId, recipeIds)))
+      .for("update");
+    const ingredients =
+      sizes.length === 0
+        ? []
+        : await this.db
+            .select({
+              recipeSizeId: recipeIngredients.recipeSizeId,
+              itemId: recipeIngredients.itemId,
+              quantity: recipeIngredients.quantity,
+            })
+            .from(recipeIngredients)
+            .where(
+              branchCondition(
+                recipeIngredients,
+                inArray(
+                  recipeIngredients.recipeSizeId,
+                  sizes.map((size) => size.id),
+                ),
+              ),
+            )
+            .for("update");
+    return rows.flatMap((row) => {
+      const size = sizes.find((candidate) => candidate.recipeId === row.id);
+      if (!row.outputItemId || !size?.baseYield || size.sellingPrice === null)
+        return [];
+      return [
+        {
+          id: row.id,
+          name: row.name,
+          outputItemId: row.outputItemId,
+          sellingPrice: size.sellingPrice,
+          baseYield: size.baseYield,
+          ingredients: ingredients.filter(
+            (ingredient) => ingredient.recipeSizeId === size.id,
+          ),
+        },
+      ];
+    });
   }
 
   async findCategory(id: string) {
@@ -330,6 +412,7 @@ export class RecipesRepository {
     producedQuantity: string;
     preparedBy: string;
     notes: string | null;
+    isAutomatic: boolean;
     occurredAt: Date;
   }) {
     const [result] = await this.db
@@ -400,7 +483,8 @@ export class RecipesRepository {
           eq(preparations.outputItemId, outputItem.id),
         ),
       )
-      .where(branchCondition(preparations))
+      // Sales make what is not ready on their own; the log is the kitchen's.
+      .where(branchCondition(preparations, eq(preparations.isAutomatic, false)))
       .orderBy(desc(preparations.occurredAt), desc(preparations.id));
   }
 

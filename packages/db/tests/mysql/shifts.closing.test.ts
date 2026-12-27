@@ -1,4 +1,5 @@
 import { it, testBranchValues } from "../support/ids.js";
+import { TEST_REFUND_PASSWORD } from "../support/refunds-fixtures.js";
 import request from "supertest";
 import { and, eq } from "drizzle-orm";
 import { describe, expect } from "vitest";
@@ -141,6 +142,7 @@ describe("shift closing and corrections", () => {
           clientRequestId: randomUUID(),
           orderId: sale.body.id,
           reason: "Return",
+          adminPassword: TEST_REFUND_PASSWORD,
           lines: [
             {
               orderLineId: sale.body.lines[0].id,

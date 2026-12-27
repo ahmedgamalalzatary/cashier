@@ -9,6 +9,7 @@ import {
 } from "@cashier/db";
 import { db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
+import { TEST_REFUND_PASSWORD } from "../support/refunds-fixtures.js";
 import { app } from "../support/purchases-fixtures.js";
 
 let authorization: { readonly Authorization: string };
@@ -92,6 +93,7 @@ describe("purchase invoice journey", () => {
         clientRequestId: crypto.randomUUID(),
         orderId: order.body.id,
         reason: "طلب العميل",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [
           {
             orderLineId: order.body.lines[0].id,
@@ -566,6 +568,7 @@ describe("purchase invoice journey", () => {
         clientRequestId: crypto.randomUUID(),
         orderId: order.body.id,
         reason: "طلب العميل",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [
           {
             orderLineId: order.body.lines[0].id,

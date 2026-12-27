@@ -12,6 +12,8 @@ export type RecipeBody = {
   categoryId: string;
   outputItemId: string;
   baseYield: number;
+  /** Price of one output unit; null keeps the recipe off the sales screen. */
+  sellingPrice: number | null;
   ingredients: RecipeIngredientBody[];
 };
 export type PreparationBody = { quantity: number; notes: string | null };

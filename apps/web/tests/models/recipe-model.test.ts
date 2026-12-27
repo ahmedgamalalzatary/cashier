@@ -6,6 +6,7 @@ import {
   emptyPreparedRecipeForm,
   recipeRequestBody,
   recipeStats,
+  recipeUnitProfit,
   scalePreparationIngredients,
   selectRecipeOutputItem,
 } from "../../src/models/recipe-model";
@@ -43,8 +44,23 @@ describe("recipe model", () => {
       categoryId: testId(3),
       outputItemId: testId(8),
       baseYield: 2,
+      sellingPrice: null,
       ingredients: [{ itemId: testId(5), quantity: 1 }],
     });
+  });
+
+  it("sends the selling price when the admin typed one", () => {
+    const form = { ...emptyPreparedRecipeForm(), sellingPrice: "49.50" };
+    expect(recipeRequestBody(form).sellingPrice).toBe(49.5);
+  });
+
+  it("works out one unit's profit from its price and cost", () => {
+    const recipe = { sellingPrice: "50.00", estimatedUnitCost: "12.345678" };
+    expect(recipeUnitProfit(recipe)).toBe("37.65");
+    // a price below the cost is a loss, not an empty figure
+    expect(recipeUnitProfit({ ...recipe, sellingPrice: "10.00" })).toBe("-2.35");
+    expect(recipeUnitProfit({ ...recipe, sellingPrice: null })).toBeNull();
+    expect(recipeUnitProfit({ ...recipe, estimatedUnitCost: null })).toBeNull();
   });
 
   it("counts active and unavailable prepared recipes", () => {

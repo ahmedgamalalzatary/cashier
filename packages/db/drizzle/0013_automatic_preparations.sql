@@ -1,0 +1,1 @@
+ALTER TABLE `preparations` ADD `is_automatic` boolean DEFAULT false NOT NULL;

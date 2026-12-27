@@ -2,7 +2,7 @@
 
 import { Printer } from "lucide-react";
 import type { PreparedRecipe } from "@cashier/shared";
-import { costSourceLabel } from "@/models/recipe-model";
+import { costSourceLabel, recipeUnitProfit } from "@/models/recipe-model";
 import { CostCardDocument } from "@/components/recipes/cost-card-document";
 import { PrintSlip } from "@/components/print/print-slip";
 import { usePrintAction } from "@/components/print/use-print-action";
@@ -10,7 +10,7 @@ import { Badge } from "@cashier/web-core/components/ui/badge";
 import { ErrorBanner } from "@cashier/web-core/components/ui/states";
 import { Button } from "@cashier/web-core/components/ui/button";
 import { Modal } from "@cashier/web-core/components/ui/modal";
-import { formatMoney, itemLabel } from "@cashier/web-core/lib/format";
+import { formatMoney, formatOptionalMoney, itemLabel } from "@cashier/web-core/lib/format";
 
 const quantity = (value: string) =>
   Number(value).toLocaleString("ar-EG", { maximumFractionDigits: 3 });
@@ -134,6 +134,24 @@ function CostCard({ recipe }: { recipe: PreparedRecipe }) {
               : formatMoney(recipe.estimatedUnitCost)}
           </dd>
         </div>
+        {recipe.sellingPrice !== null && (
+          <>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">
+                سعر بيع الوحدة ({recipe.outputStockUnit})
+              </dt>
+              <dd className="tnum font-bold">
+                {formatMoney(recipe.sellingPrice)}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">ربح الوحدة</dt>
+              <dd className="tnum font-bold">
+                {formatOptionalMoney(recipeUnitProfit(recipe))}
+              </dd>
+            </div>
+          </>
+        )}
       </dl>
 
       {recipe.currentCost === null && (

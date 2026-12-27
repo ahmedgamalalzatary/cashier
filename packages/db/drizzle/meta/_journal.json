@@ -92,6 +92,20 @@
       "when": 1797277100596,
       "tag": "0012_line_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1798406356532,
+      "tag": "0013_automatic_preparations",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1798406359352,
+      "tag": "0014_sync_triggers",
+      "breakpoints": true
     }
   ]
 }

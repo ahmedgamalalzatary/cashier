@@ -13,6 +13,16 @@ const quantity = z.coerce
     message: "الكمية تقبل ثلاث خانات عشرية كحد أقصى",
   });
 
+/** Price of one unit of the output item; empty means it is not sold. */
+const sellingPrice = z.coerce
+  .number()
+  .finite()
+  .min(0.01, { message: "سعر البيع يجب أن يكون أكبر من صفر" })
+  .max(9_999_999_999.99)
+  .refine(hasAtMostPlaces(2), {
+    message: "سعر البيع يقبل خانتين عشريتين كحد أقصى",
+  });
+
 const ingredient = z.object({
   itemId: z.string().uuid(),
   quantity,
@@ -34,6 +44,7 @@ export const recipeInput = z
     type: z.literal("prepared"),
     outputItemId: z.string().uuid(),
     baseYield: quantity,
+    sellingPrice: sellingPrice.nullish(),
     ingredients,
   })
   .strict();

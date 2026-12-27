@@ -190,6 +190,38 @@ describe("POS checkout", () => {
     expect(api.printed[1]).toMatch(/تذكرة التجهيز/);
   });
 
+  it("sells a recipe with none ready without calling it sold out", async () => {
+    const [plain] = catalog.localProducts;
+    api.listCatalog.mockResolvedValue({
+      ...catalog,
+      localProducts: [
+        { ...plain!, id: "cake", name: "كيكة", fromRecipe: true },
+        { ...plain!, id: "cola", name: "كولا" },
+      ],
+    });
+    const none = { quantity: "0.000", stockUnit: "قطعة", isLowStock: false };
+    api.getCafeWarehouseStock.mockResolvedValue([
+      { ...none, itemId: "cake" },
+      { ...none, itemId: "cola" },
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<PosPage />, { user: testAdmin });
+
+    const cake = await screen.findByRole("button", { name: /كيكة/ });
+    const cola = screen.getByRole("button", { name: /كولا/ });
+    expect(await within(cola).findByText("نفد من الكافيه")).toBeInTheDocument();
+    expect(within(cake).queryByText("نفد من الكافيه")).not.toBeInTheDocument();
+    expect(within(cake).getByText(/الجاهز/)).toBeInTheDocument();
+
+    await user.click(cake);
+    await user.type(screen.getByLabelText("النقد المستلم"), "50");
+    await user.click(screen.getByRole("button", { name: "إتمام البيع" }));
+    await waitFor(() => expect(api.createOrder).toHaveBeenCalledOnce());
+    expect(api.createOrder.mock.calls[0]![0].lines).toEqual([
+      { type: "item", itemId: "cake", quantity: 1 },
+    ]);
+  });
+
   it("reuses the request id when the same sale is retried", async () => {
     api.createOrder.mockRejectedValueOnce(new Error("انقطع الاتصال"));
     renderWithProviders(<PosPage />, { user: testAdmin });

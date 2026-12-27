@@ -6,6 +6,10 @@ import { HttpError } from "@cashier/server-core";
 import type { FifoAllocation } from "../inventory/inventory.service.js";
 import type { RefundStatus } from "@cashier/shared";
 import { calculateExternalOrderLine } from "./external-order-line.js";
+import {
+  recordPreparation,
+  scaleIngredients,
+} from "../recipes/record-preparation.js";
 import type { OrdersRepository } from "./orders.repository.js";
 import type { OrderInput, OrderLineInput } from "./orders.schemas.js";
 
@@ -146,7 +150,7 @@ export class OrdersService {
     const fingerprint = requestFingerprint(data);
     try {
       orderId = await transactionWithDeadlockRetry(() =>
-        this.repo.transaction(async (repo, inventory) => {
+        this.repo.transaction(async (repo, inventory, recipes) => {
         const existing = await repo.findByClientRequestId(data.clientRequestId);
         if (existing) {
           this.assertReplay(existing, fingerprint, cashierId);
@@ -175,9 +179,18 @@ export class OrdersService {
         );
         const now = new Date();
         const localIds = normalized.flatMap(line => line.type === "item" ? [line.itemId] : []);
+        const recipeByOutput = new Map(
+          (localIds.length > 0
+            ? await recipes.lockSellableRecipes(localIds)
+            : []
+          ).map((recipe) => [recipe.outputItemId, recipe]),
+        );
         // Lock all stock items in one consistent order, including imported mappings,
         // before reading local prices. The item lock also serializes item edits.
-        const candidateStockIds = [...localIds, ...products.flatMap(product => [
+        const recipeIngredientIds = [...recipeByOutput.values()].flatMap(
+          (recipe) => recipe.ingredients.map((ingredient) => ingredient.itemId),
+        );
+        const candidateStockIds = [...localIds, ...recipeIngredientIds, ...products.flatMap(product => [
           ...product.ingredients,
           ...product.sizes.flatMap(size => size.ingredients),
           ...product.modifierGroups.flatMap(group => group.options.flatMap(option => option.ingredients)),
@@ -188,15 +201,17 @@ export class OrdersService {
           if (line.type === "item") {
             const item = localById.get(line.itemId);
             if (!item) throw new HttpError(404, "الصنف غير موجود");
-            if (!item.isActive || item.type !== "resale" || item.sellingPrice === null) {
+            const recipe = item.type === "prepared" ? recipeByOutput.get(item.id) : undefined;
+            const unitPrice = item.type === "resale" ? item.sellingPrice : (recipe?.sellingPrice ?? null);
+            if (!item.isActive || unitPrice === null) {
               throw new HttpError(409, "الصنف غير متاح للبيع المباشر");
             }
             return {
-              type: "item" as const, itemId: item.id,
+              type: "item" as const, itemId: item.id, recipe: recipe ?? null,
               externalProductId: null, externalSizeId: null,
-              productName: item.name, sizeName: null,
-              quantityText: line.quantity.toFixed(3), unitPrice: item.sellingPrice,
-              lineSubtotal: formatScaled(stringToScaled(item.sellingPrice, 2) * BigInt(line.quantity), 2),
+              productName: recipe?.name ?? item.name, sizeName: null,
+              quantityText: line.quantity.toFixed(3), unitPrice,
+              lineSubtotal: formatScaled(stringToScaled(unitPrice, 2) * BigInt(line.quantity), 2),
               modifiers: [], consumptions: [{ itemId: item.id, itemName: item.name, quantity: line.quantity.toFixed(3) }],
               note: line.note ?? null,
             };
@@ -205,7 +220,7 @@ export class OrdersService {
           if (!product) {
             throw new HttpError(404, "المنتج الخارجي غير موجود");
           }
-          return { ...calculateExternalOrderLine(product, line, now.getTime()), type: "external_product" as const, itemId: null, note: line.note ?? null };
+          return { ...calculateExternalOrderLine(product, line, now.getTime()), type: "external_product" as const, itemId: null, recipe: null, note: line.note ?? null };
         });
 
         const stockItemIds = calculated.flatMap((line) =>
@@ -245,8 +260,9 @@ export class OrdersService {
           throw new HttpError(400, "المبلغ المستلم أقل من إجمالي الطلب");
         }
 
+        const saleNumber = orderNumber(now);
         const id = await repo.createOrder({
-          orderNumber: orderNumber(now),
+          orderNumber: saleNumber,
           clientRequestId: data.clientRequestId,
           requestFingerprint: fingerprint,
           cashierId,
@@ -273,7 +289,7 @@ export class OrdersService {
           const lineId = await repo.createLine({
             orderId: id,
             type: line.type,
-            recipeId: null,
+            recipeId: line.recipe?.id ?? null,
             recipeSizeId: null,
             itemId: line.itemId,
             externalProductId: line.externalProductId,
@@ -293,6 +309,39 @@ export class OrdersService {
 
           let lineCostAtScaleNine = 0n;
           let lineHasDeficit = false;
+          if (line.recipe) {
+            // Ready stock first; make only what is missing, right now, from
+            // the ingredients. Then the sale takes finished pieces as usual.
+            const recipe = line.recipe;
+            const ready = stringToScaled(
+              await inventory.availableQuantity(recipe.outputItemId, "cafe"),
+              3,
+            );
+            const missing = stringToScaled(line.quantityText, 3) - ready;
+            if (missing > 0n) {
+              const made = await recordPreparation(recipes, inventory, {
+                recipeId: recipe.id,
+                recipeName: recipe.name,
+                outputItemId: recipe.outputItemId,
+                outputItemName: localById.get(recipe.outputItemId)!.name,
+                produced: missing,
+                // A fraction of a piece can round an ingredient down to nothing.
+                ingredients: scaleIngredients(
+                  recipe.ingredients.map((ingredient) => ({
+                    ...ingredient,
+                    itemName: localById.get(ingredient.itemId)!.name,
+                  })),
+                  missing,
+                  stringToScaled(recipe.baseYield, 3),
+                ).filter((ingredient) => ingredient.scaledQuantity > 0n),
+                preparedBy: cashierId,
+                notes: `تحضير تلقائي مع البيع ${saleNumber}`,
+                isAutomatic: true,
+                occurredAt: now,
+              });
+              lineHasDeficit = made.hasShortage;
+            }
+          }
           for (const consumption of line.consumptions) {
             if (consumption.quantity === "0.000") {
               throw new HttpError(

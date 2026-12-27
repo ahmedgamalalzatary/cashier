@@ -28,18 +28,24 @@ import {
 } from "@cashier/db";
 import { InventoryRepository } from "../inventory/inventory.repository.js";
 import { InventoryTransaction } from "../inventory/inventory.service.js";
+import { RecipesRepository } from "../recipes/recipes.repository.js";
 
 export class OrdersRepository {
   constructor(private db: Db) {}
 
   transaction<T>(
-    fn: (repo: OrdersRepository, inventory: InventoryTransaction) => Promise<T>,
+    fn: (
+      repo: OrdersRepository,
+      inventory: InventoryTransaction,
+      recipes: RecipesRepository,
+    ) => Promise<T>,
   ): Promise<T> {
     return branchTransaction(this.db, (tx) => {
       const transactionDb = tx as unknown as Db;
       return fn(
         new OrdersRepository(transactionDb),
         new InventoryTransaction(new InventoryRepository(transactionDb)),
+        new RecipesRepository(transactionDb),
       );
     });
   }

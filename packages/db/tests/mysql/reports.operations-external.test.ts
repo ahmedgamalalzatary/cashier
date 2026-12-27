@@ -20,6 +20,7 @@ import {
 } from "@cashier/db";
 import { db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
+import { TEST_REFUND_PASSWORD } from "../support/refunds-fixtures.js";
 import {
   app,
   createExternalCategoryFixture,
@@ -257,6 +258,7 @@ describe("reports", () => {
         clientRequestId: randomUUID(),
         orderId: sale.id,
         reason: "طلب العميل",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [
           {
             orderLineId: sale.lines[0].id,

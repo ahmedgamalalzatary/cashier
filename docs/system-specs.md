@@ -164,7 +164,7 @@ discovery do not depend on the selected header, but enforce the PC's account acc
 - **Main category** (e.g. مشروبات ساخنة) contains **sub-categories** (e.g. قهوة، شاي).
 - An item/product attaches to a sub-category, or directly to a main category that has no subs.
 - POS: main categories as tabs, sub-categories as a filter row for **internal** products; external catalog renders as a separate flat group alongside (see §7). Both navigations coexist.
-- Decision (amended 2026-09-28): POS sells local as-is resale items under main/sub tabs alongside a separate flat external catalog. Local prepared-result sales remain a separate implementation gap. Categories do not determine whether a stock item is sold or used as an ingredient.
+- Decision (amended 2026-12-27): POS sells local as-is resale items and priced recipes (§10) under main/sub tabs alongside a separate flat external catalog. A recipe appears under the recipe's own category. Categories do not determine whether a stock item is sold or used as an ingredient.
 - Reports can group by main or sub level.
 - Admin manages the tree (add/rename/deactivate).
 
@@ -247,7 +247,8 @@ discovery do not depend on the selected header, but enforce the PC's account acc
 - **Current sale line types, stored in `order_lines.type`:**
   1. `external_product` — flat external catalog item (existing flow). Price from catalog (minus catalog discount) + modifier extras. Deducts mapped ingredients (`external_*_ingredients`) from **cafe stock** (FIFO).
   2. `item` — local as-is **resale item** (`items.type='resale'`, `items.sellingPrice`). The server reads its stored price and deducts the item itself (FIFO) from **cafe stock**, with no recipe required. Each imported menu flavor/size can be a separate local item.
-- `recipe` lines are legacy records; new checkout does not accept them. The owner-confirmed prepared-result model consumes a prepared output stock item at sale, not recipe ingredients. Local prepared pricing/sales and explicit imported recipe/output links remain unimplemented.
+  A **priced recipe** is also sold as an `item` line: the line's item is the recipe's prepared output, `recipe_id` names the recipe, and the server reads the recipe's stored price. Ready cafe stock is sold first; whatever is missing is prepared from the ingredients inside the same sale (§10, Selling a recipe).
+- `recipe` lines are legacy records; new checkout does not accept them. Explicit imported recipe/output links remain unimplemented.
 - Local resale items are sold as themselves × quantity: they have **no add-ons and no sizes**. Add-ons and sizes exist only for external catalog products.
 - Sales are allowed even if computed stock would go negative (the shop can't stop selling because of a data entry gap); negative stock is flagged on the dashboard for correction.
 - **Payments:** cash only. Received amount + change recorded.
@@ -355,7 +356,8 @@ new schema to an old runtime during the intermediate slices.
 ## 10. Recipes
 
 - **Preparation recipes** (`recipes.type='prepared'`) consume cafe-stock ingredients (raw, resale, or prepared) and produce a finished stock item (e.g. 1L sugar syrup). Admin runs **“prepare batch”** with a produced quantity → ingredients are deducted (FIFO) from cafe stock and a new batch of the prepared item is added at the computed ingredient cost.
-- A prepared output may be an ingredient or a finished result for sale. The confirmed sale model deducts its prepared stock, without consuming ingredients again. Local prepared-result pricing/sales and explicit imported recipe/output links remain separate open work; the current POS local catalog contains resale items only.
+- A prepared output may be an ingredient or a finished result for sale. Explicit imported recipe/output links remain separate open work.
+- **Selling a recipe** (owner decision 2026-12-27): a recipe has an optional **selling price** per unit of its output item; an active recipe with a price is on the POS, one without is not sold (e.g. a sauce used in other recipes). The **cost price** is never typed: it is the unit cost from the cost card, and the recipe shows cost, price and profit together. A sale takes ready cafe stock first. When it is short, only the missing quantity is prepared automatically from the ingredients in the same transaction, following the preparation rules below (scaling, negative stock, last known cost); if an ingredient ran short the order carries the negative-stock flag. An ingredient that is itself a prepared item is taken from its own stock and is not made automatically. Automatic preparations (`preparations.is_automatic`) carry the order number in their notes and appear in reports, but not in the kitchen's preparation log. A refund treats the line like any item: the finished piece goes back to cafe stock at its cost, or is recorded as waste. A price is refused when one unit would use less than 0.001 of an ingredient's stock unit.
 - **Cost card:** each prepared recipe has a cost card (Recipes page → **بطاقة التكلفة**) listing every ingredient with its quantity, current cost and cost source, plus the recipe's total cost and unit cost. Ingredients are costed FIFO from cafe stock; any cafe shortfall is costed FIFO from main stock and marked as such. Cost shows "—" only when cafe and main stock together cannot cover an ingredient. The "enough stock to prepare" warning still uses cafe stock only. The card prints on A4 portrait. Menu products, add-ons and resale items have no cost card.
 - Recipes are created and edited by Admin only; changes affect future preparations only (past preparations and orders keep their historical cost).
 - A prepared recipe declares a base yield. Any requested preparation quantity scales every ingredient proportionally to that yield, rounded to the stock ledger's three-decimal quantity precision.
@@ -382,7 +384,7 @@ new schema to an old runtime during the intermediate slices.
 - Cash is returned to the customer; the refund **reduces the current shift's expected drawer** and is attached to the current shift.
 - Stock handling per line type:
   - **As-is items (`item` resale + `external_product` not-returnable path):** cashier chooses “return to stock” (unopened, sellable → back into cafe stock at its original cost; for a part sold with no stock, the average cost of the stock that settled it, or 0 while still unsettled) or “not returnable” (recorded as waste).
-  - **Legacy recipe records (`recipe`):** ingredients remain consumed. New checkout rejects recipe lines; future prepared-result sales must use finished item allocations rather than restoring ingredients.
+  - **Legacy recipe records (`recipe`):** ingredients remain consumed. New checkout rejects recipe lines; a sold recipe is an `item` line, so its finished piece is what returns to stock.
   - **External products (`external_product`):** `return_to_stock` restocks each mapped ingredient; `not_returnable` writes a waste entry linked to the refund line.
 - Refunds appear in reports (by shift, cashier, product, reason) and reduce net sales and profit.
 

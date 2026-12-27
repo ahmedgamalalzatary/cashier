@@ -1,62 +1,17 @@
 import { HttpError } from '@cashier/server-core';
+import {
+  costAtScaleNineToCents,
+  decimalToScaled,
+  formatScaled,
+  numberToScaled,
+  roundDivide,
+} from './recipe-decimals.js';
+import { recordPreparation, scaleIngredients } from './record-preparation.js';
 import type { RecipesRepository } from './recipes.repository.js';
 import type {
   PreparationInput,
   RecipeInput,
 } from './recipes.schemas.js';
-
-const POWERS_OF_TEN = [
-  1n,
-  10n,
-  100n,
-  1_000n,
-  10_000n,
-  100_000n,
-  1_000_000n,
-  10_000_000n,
-  100_000_000n,
-  1_000_000_000n,
-];
-
-function decimalToScaled(value: string, scale: number) {
-  const [whole = '0', fraction = ''] = value.split('.');
-  return (
-    BigInt(whole || '0') * POWERS_OF_TEN[scale] +
-    BigInt(fraction.padEnd(scale, '0').slice(0, scale) || '0')
-  );
-}
-
-function numberToScaled(value: number, scale: number) {
-  return decimalToScaled(value.toFixed(scale), scale);
-}
-
-function formatScaled(value: bigint, scale: number) {
-  const negative = value < 0n;
-  const absolute = negative ? -value : value;
-  const divisor = POWERS_OF_TEN[scale];
-  const whole = absolute / divisor;
-  const fraction = (absolute % divisor).toString().padStart(scale, '0');
-  return `${negative ? '-' : ''}${whole}.${fraction}`;
-}
-
-function roundDivide(numerator: bigint, denominator: bigint): bigint {
-  if (numerator < 0n) return -roundDivide(-numerator, denominator);
-  return (numerator + denominator / 2n) / denominator;
-}
-
-function allocationCostAtScaleNine(allocation: {
-  quantity: string;
-  unitCost: string;
-}) {
-  return (
-    decimalToScaled(allocation.quantity, 3) *
-    decimalToScaled(allocation.unitCost, 6)
-  );
-}
-
-function costAtScaleNineToCents(value: bigint) {
-  return roundDivide(value, 10_000_000n);
-}
 
 /** FIFO cost (scale 9) of up to `required` (scale 3) from the given batches. */
 function costFifo(
@@ -186,15 +141,11 @@ export class RecipesService {
 
       const produced = numberToScaled(data.quantity, 3);
       const baseYield = decimalToScaled(base.outputQuantity, 3);
-      const scaledIngredients = ingredients
-        .map((ingredient) => ({
-          ...ingredient,
-          scaledQuantity: roundDivide(
-            decimalToScaled(ingredient.quantity, 3) * produced,
-            baseYield,
-          ),
-        }))
-        .sort((a, b) => (a.itemId).localeCompare(b.itemId));
+      const scaledIngredients = scaleIngredients(
+        ingredients,
+        produced,
+        baseYield,
+      );
       if (scaledIngredients.some((ingredient) => ingredient.scaledQuantity < 1n)) {
         throw new HttpError(
           400,
@@ -202,64 +153,17 @@ export class RecipesService {
         );
       }
 
-      const occurredAt = new Date();
-      const preparationId = await repo.createPreparation({
+      const { preparationId } = await recordPreparation(repo, inventory, {
         recipeId: id,
         recipeName: recipe.name,
         outputItemId: recipe.outputItemId,
         outputItemName: header.outputItemName,
-        producedQuantity: formatScaled(produced, 3),
+        produced,
+        ingredients: scaledIngredients,
         preparedBy,
         notes: data.notes ?? null,
-        occurredAt,
-      });
-
-      let exactTotalCost = 0n;
-      const lastCosts = await inventory.lastKnownUnitCosts(
-        scaledIngredients.map((ingredient) => ingredient.itemId),
-      );
-      for (const ingredient of scaledIngredients) {
-        const consumed = await inventory.consume({
-          itemId: ingredient.itemId,
-          warehouse: 'cafe',
-          quantity: Number(formatScaled(ingredient.scaledQuantity, 3)),
-          movementType: 'preparation_out',
-          referenceType: 'preparation',
-          referenceId: preparationId,
-          occurredAt,
-          allowNegative: true,
-          shortfallUnitCost: lastCosts.get(ingredient.itemId) ?? '0.000000',
-        });
-        for (const allocation of consumed.allocations) {
-          const allocationCost = allocationCostAtScaleNine(allocation);
-          exactTotalCost += allocationCost;
-          await repo.createPreparationAllocation({
-            preparationId,
-            ingredientItemId: ingredient.itemId,
-            ingredientItemName: ingredient.itemName,
-            quantity: allocation.quantity,
-            unitCost: allocation.unitCost,
-            sourceBatchId: allocation.batchId,
-          });
-        }
-      }
-
-      const unitCost = roundDivide(exactTotalCost, produced);
-      const unitCostText = formatScaled(unitCost, 6);
-      const received = await inventory.receive({
-        itemId: recipe.outputItemId,
-        warehouse: 'cafe',
-        quantity: data.quantity,
-        unitCost: unitCostText,
-        movementType: 'preparation_in',
-        referenceType: 'preparation',
-        referenceId: preparationId,
-        occurredAt,
-      });
-      await repo.completePreparation(preparationId, {
-        totalCost: formatScaled(costAtScaleNineToCents(exactTotalCost), 2),
-        unitCost: unitCostText,
-        outputBatchId: received.batchId,
+        isAutomatic: false,
+        occurredAt: new Date(),
       });
       return preparationId;
     });
@@ -299,6 +203,7 @@ export class RecipesService {
     return {
       ...header,
       baseYield: outputQuantity,
+      sellingPrice: base?.sellingPrice ?? null,
       currentCost:
         preview.costCents === null
           ? null
@@ -400,6 +305,25 @@ export class RecipesService {
         throw new HttpError(409, `الصنف "${item.name}" موقوف`);
     }
 
+    if (data.sellingPrice != null) {
+      // A sale can make a single unit on the spot, so each ingredient has to
+      // be recordable for one.
+      const tooSmall = scaleIngredients(
+        data.ingredients.map((row) => ({
+          itemId: row.itemId,
+          quantity: row.quantity.toFixed(3),
+        })),
+        1_000n,
+        numberToScaled(data.baseYield, 3),
+      ).find((row) => row.scaledQuantity < 1n);
+      if (tooSmall) {
+        throw new HttpError(
+          400,
+          `كمية "${itemsById.get(tooSmall.itemId)!.name}" في الوحدة المباعة الواحدة أصغر من أن تُسجل؛ استخدم وحدة مخزون أصغر للمكوّن`,
+        );
+      }
+    }
+
     if (data.type === 'prepared') {
       const output = itemsById.get(data.outputItemId)!;
       if (output.type !== 'prepared') {
@@ -459,7 +383,8 @@ export class RecipesService {
     const sizeId = await repo.createSize({
       recipeId,
       name: 'الوصفة الأساسية',
-      sellingPrice: null,
+      sellingPrice:
+        data.sellingPrice == null ? null : data.sellingPrice.toFixed(2),
       outputQuantity: formatScaled(numberToScaled(data.baseYield, 3), 3),
       sortOrder: 0,
     });
@@ -488,6 +413,8 @@ export class RecipesService {
       categoryId: recipe.categoryId,
       outputItemId: recipe.outputItemId,
       baseYield: Number(sizes[0].outputQuantity),
+      sellingPrice:
+        sizes[0].sellingPrice === null ? null : Number(sizes[0].sellingPrice),
       ingredients: ingredients.map((ingredient) => ({
         itemId: ingredient.itemId,
         quantity: Number(ingredient.quantity),

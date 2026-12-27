@@ -15,6 +15,7 @@ import {
 } from "@cashier/db";
 import { appOptions, db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
+import { TEST_REFUND_PASSWORD } from "../support/refunds-fixtures.js";
 
 const app = () => createApp(db, appOptions);
 let admin: { readonly Authorization: string };
@@ -102,6 +103,7 @@ describe("sales made before stock arrived", () => {
         clientRequestId: crypto.randomUUID(),
         orderId: order.body.id,
         reason: "طلب العميل",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [{ orderLineId: order.body.lines[0].id, quantity: 1, stockAction: "return_to_stock" }],
       });
 

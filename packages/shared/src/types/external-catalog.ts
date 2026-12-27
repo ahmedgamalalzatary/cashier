@@ -83,6 +83,8 @@ export type LocalSaleProduct = {
   categoryId: string;
   sellingPrice: string;
   stockUnit: string;
+  /** Made from a recipe: when none is ready, the sale uses its ingredients. */
+  fromRecipe?: boolean;
 };
 
 export type PosCatalog = ExternalProductCatalog & {

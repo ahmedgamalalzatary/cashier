@@ -609,13 +609,15 @@ export default function PosPage() {
                             return (
                               <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
                                 <span className="tnum">
-                                  المتاح:{" "}
+                                  {product.fromRecipe ? "الجاهز" : "المتاح"}:{" "}
                                   {qty.toLocaleString("ar-EG", {
                                     maximumFractionDigits: 3,
                                   })}{" "}
                                   {stock.stockUnit}
                                 </span>
-                                {qty <= 0 ? (
+                                {/* With none ready, the sale makes a recipe
+                                    from its ingredients. */}
+                                {product.fromRecipe ? null : qty <= 0 ? (
                                   <Badge tone="danger">نفد من الكافيه</Badge>
                                 ) : stock.isLowStock ? (
                                   <Badge tone="danger">منخفض</Badge>

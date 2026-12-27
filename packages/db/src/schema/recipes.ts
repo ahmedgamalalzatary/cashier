@@ -154,6 +154,8 @@ export const preparations = mysqlTable(
       .notNull()
       .references(() => users.id),
     notes: text("notes"),
+    /** Made by a sale that had too little ready stock, not by the kitchen. */
+    isAutomatic: boolean("is_automatic").notNull().default(false),
     occurredAt: timestamp("occurred_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

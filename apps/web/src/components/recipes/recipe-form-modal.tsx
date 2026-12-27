@@ -192,6 +192,28 @@ export function RecipeFormModal({
             dir="ltr"
           />
         </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <Field
+              label={`سعر بيع الوحدة${outputUnit(form.outputItemId, itemList)}`}
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={form.sellingPrice}
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  sellingPrice: event.target.value,
+                }))
+              }
+              dir="ltr"
+            />
+            <p className="text-xs text-muted">
+              اكتب السعر لتظهر الوصفة في نقطة البيع، واتركه فارغاً إن كانت لا
+              تُباع (مثل صوص يدخل في وصفات أخرى).
+            </p>
+          </div>
+        </div>
         <IngredientEditor
           title="مكونات الوصفة الأساسية"
           lines={form.ingredients}

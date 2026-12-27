@@ -1,4 +1,5 @@
 import type { PreparedRecipe, Recipe } from "@cashier/shared";
+import { sumDecimalValues } from "@cashier/web-core/lib/format";
 import type { RecipeBody } from "@/services/recipes-service";
 
 export type RecipeIngredientForm = {
@@ -13,6 +14,7 @@ export type PreparedRecipeForm = {
   categoryId: string;
   outputItemId: string;
   baseYield: string;
+  sellingPrice: string;
   ingredients: RecipeIngredientForm[];
 };
 
@@ -31,6 +33,7 @@ export function emptyPreparedRecipeForm(): PreparedRecipeForm {
     categoryId: "",
     outputItemId: "",
     baseYield: "",
+    sellingPrice: "",
     ingredients: [newRecipeIngredient(1)],
   };
 }
@@ -55,6 +58,7 @@ export function recipeRequestBody(form: RecipeForm): RecipeBody {
     categoryId: form.categoryId,
     outputItemId: form.outputItemId,
     baseYield: Number(form.baseYield),
+    sellingPrice: form.sellingPrice === "" ? null : Number(form.sellingPrice),
     ingredients: form.ingredients.map((ingredient) => ({
       itemId: ingredient.itemId,
       quantity: Number(ingredient.quantity),
@@ -69,12 +73,23 @@ export function recipeFormFromRecipe(recipe: Recipe): RecipeForm {
     categoryId: String(recipe.categoryId),
     outputItemId: String(recipe.outputItemId),
     baseYield: recipe.baseYield,
+    sellingPrice: recipe.sellingPrice ?? "",
     ingredients: recipe.ingredients.map((ingredient, index) => ({
       key: index + 1,
       itemId: String(ingredient.itemId),
       quantity: ingredient.requiredQuantity,
     })),
   };
+}
+
+/** Profit on one sold unit; null until both its price and cost are known. */
+export function recipeUnitProfit(
+  recipe: Pick<Recipe, "sellingPrice" | "estimatedUnitCost">,
+) {
+  if (recipe.sellingPrice === null || recipe.estimatedUnitCost === null)
+    return null;
+  const cost = Number(recipe.estimatedUnitCost).toFixed(2);
+  return sumDecimalValues([recipe.sellingPrice, `-${cost}`]);
 }
 
 export function recipeStats(recipes: Recipe[]) {

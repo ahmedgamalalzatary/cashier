@@ -25,6 +25,7 @@ import {
 } from "@cashier/db";
 import { appOptions, db, nextTestItemCode } from "../support/api-setup.js";
 import { loginAs } from "../support/api-helpers.js";
+import { TEST_REFUND_PASSWORD } from "../support/refunds-fixtures.js";
 
 const app = createApp(db, appOptions);
 let cashier: { readonly Authorization: string };
@@ -137,6 +138,7 @@ describe("web services against the running cashier API", () => {
       expect((await listOrders())[0]).not.toHaveProperty("totalCost");
       const refund = await createRefund({
         clientRequestId: randomUUID(), orderId: sale.id, reason: "Returned one",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [{ orderLineId: sale.lines[0].id, quantity: 1, stockAction: "return_to_stock" }],
       });
       expect(refund.amount).toBe("32.50");
@@ -323,6 +325,7 @@ describe("local resale POS", () => {
         clientRequestId: randomUUID(),
         orderId: sale.body.id,
         reason: "إرجاع",
+        adminPassword: TEST_REFUND_PASSWORD,
         lines: [
           {
             orderLineId: sale.body.lines[0].id,

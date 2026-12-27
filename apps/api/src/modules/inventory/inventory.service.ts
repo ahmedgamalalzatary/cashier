@@ -111,6 +111,18 @@ export class InventoryTransaction {
     return this.repo.lastKnownUnitCosts(itemIds);
   }
 
+  /** What is on the shelf now, as DECIMAL(14,3) text; a shortage counts as 0. */
+  async availableQuantity(itemId: string, warehouse: Warehouse) {
+    const batches = await this.repo.lockAvailableBatches(itemId, warehouse);
+    return formatScaled(
+      batches.reduce(
+        (total, batch) => total + decimalToScaled(batch.remainingQuantity, 3),
+        0n,
+      ),
+      3,
+    );
+  }
+
   async receive(input: ReceiveStockInput) {
     const quantity = normalizeQuantity(input.quantity);
     const unitCost = normalizeUnitCost(input.unitCost);

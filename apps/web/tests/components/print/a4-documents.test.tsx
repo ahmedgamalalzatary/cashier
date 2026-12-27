@@ -219,6 +219,7 @@ describe("A4 print documents", () => {
       outputItemName: "لاتيه",
       outputStockUnit: "كوب",
       baseYield: "1.000",
+      sellingPrice: null,
       currentCost: "12.00",
       estimatedUnitCost: "12.00",
       hasSufficientStock: true,

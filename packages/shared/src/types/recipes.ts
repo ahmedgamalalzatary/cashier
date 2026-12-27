@@ -36,6 +36,8 @@ export type PreparedRecipe = RecipeCommon & {
   outputItemName: string;
   outputStockUnit: string;
   baseYield: string;
+  /** Price of one output unit on the sales screen; null when it is not sold. */
+  sellingPrice: string | null;
   currentCost: string | null;
   estimatedUnitCost: string | null;
   hasSufficientStock: boolean;
